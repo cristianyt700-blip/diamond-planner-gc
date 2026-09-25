@@ -135,6 +135,7 @@ class PlannerStorageModelsTest {
         assertEquals(9L, sources.single { it.id == "custom-d" }.amount)
         assertEquals(
             listOf(
+                "custom-d",
                 "daily_missions",
                 "weekly_missions",
                 "knighthood_login",
@@ -144,5 +145,6 @@ class PlannerStorageModelsTest {
             ),
             sources.map { it.id },
         )
+        assertEquals(sources.size, sources.map { it.id }.distinct().size)
     }
 }

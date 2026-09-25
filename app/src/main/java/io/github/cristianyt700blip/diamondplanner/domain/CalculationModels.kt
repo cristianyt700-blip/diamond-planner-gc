@@ -115,6 +115,11 @@ data class CalculationInput(
     val weeklyCalculationMode: WeeklyCalculationMode = WeeklyCalculationMode.ResetDay(DayOfWeek.MONDAY),
     val zoneId: String = ZoneId.systemDefault().id,
     val currentUpdatedAt: Instant? = null,
+    /**
+     * Reference date of the projection. A start date older than this one is already in the past,
+     * so the effective period can never be inflated by days that cannot be earned again.
+     */
+    val todayDate: LocalDate = LocalDate.now(),
 )
 
 enum class SourceType { DAILY_MISSION, WEEKLY_MISSION, KNIGHTHOOD_LOGIN, WEEKLY_PVP, LOGIN_REWARD, LOGIN_CYCLE, SPECIAL_LOGIN, EVENT, ADVANCED_EVENT, CUSTOM_DAILY, CUSTOM_WEEKLY, CUSTOM_ONE_TIME }

@@ -13,6 +13,8 @@ internal fun calculationInput(
     sources: List<DiamondSource> = emptyList(),
     targetDiamonds: Long? = null,
     weeklyCalculationMode: WeeklyCalculationMode = WeeklyCalculationMode.CompleteWeeks,
+    // [TEST_START_DATE] is the reference "today" of the suite, so clamping a past start date is deterministic.
+    todayDate: LocalDate = TEST_START_DATE,
 ): CalculationInput = CalculationInput(
     currentDiamonds = currentDiamonds,
     startDate = startDate,
@@ -21,6 +23,7 @@ internal fun calculationInput(
     sources = sources,
     targetDiamonds = targetDiamonds,
     weeklyCalculationMode = weeklyCalculationMode,
+    todayDate = todayDate,
 )
 
 internal fun successfulProjection(input: CalculationInput): Projection {

@@ -148,7 +148,7 @@ class PlannerViewModel(private val repository: PlannerRepository) : ViewModel() 
     private fun buildInput(state: PlannerUiState): CalculationInput? {
         val current = state.currentDiamondsText.trim().ifEmpty { "0" }.toLongOrNull() ?: return null
         val target = state.targetDiamondsText.trim().ifEmpty { null }?.toLongOrNull() ?: if (state.targetDiamondsText.isBlank()) null else return null
-        return CalculationInput(current, state.startDate, state.targetDate, state.includeStartDate, state.sources, target, state.weeklyCalculationMode, currentUpdatedAt = state.currentUpdatedAt)
+        return CalculationInput(current, state.startDate, state.targetDate, state.includeStartDate, state.sources, target, state.weeklyCalculationMode, currentUpdatedAt = state.currentUpdatedAt, todayDate = LocalDate.now())
     }
 
     private fun editForm(transform: PlannerUiState.() -> PlannerUiState) = _uiState.update { current ->

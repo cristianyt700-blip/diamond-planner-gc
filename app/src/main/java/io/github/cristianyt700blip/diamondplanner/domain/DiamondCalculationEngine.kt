@@ -26,7 +26,11 @@ object DiamondCalculationEngine {
     }
 
     private fun calculateInternal(input: CalculationInput): CalculationResult {
-        val firstDate = if (input.includeStartDate) input.startDate else input.startDate.plusDays(1)
+        val requestedFirstDate = if (input.includeStartDate) input.startDate else input.startDate.plusDays(1)
+        // A start date already in the past must not inflate the projection: the period begins on the
+        // reference date at the earliest. "Include start date" is still honoured, because it is applied
+        // before the clamp, so a start date equal to the reference date is only dropped when excluded.
+        val firstDate = if (requestedFirstDate.isBefore(input.todayDate)) input.todayDate else requestedFirstDate
         val lastDate = input.targetDate
         val effectiveDays = if (firstDate.isAfter(lastDate)) 0L
         else Math.addExact(ChronoUnit.DAYS.between(firstDate, lastDate), 1L)
@@ -73,7 +77,7 @@ object DiamondCalculationEngine {
         val remaining = target?.let { (it - projected).coerceAtLeast(0L) } ?: 0L
         val excess = target?.let { (projected - it).coerceAtLeast(0L) } ?: 0L
         val upcoming = allOccurrences.asSequence()
-            .filter { (_, occurrence) -> !occurrence.dateTime.isBefore(LocalDateTime.now(zone)) }
+            .filter { (_, occurrence) -> !occurrence.dateTime.isBefore(input.todayDate.atStartOfDay()) }
             .filter { (_, occurrence) -> !occurrence.dateTime.toLocalDate().isAfter(lastDate) }
             .sortedBy { (_, occurrence) -> occurrence.dateTime }
             .take(20)
@@ -86,7 +90,7 @@ object DiamondCalculationEngine {
         val average = if (effectiveDays > 0L) {
             BigDecimal.valueOf(additionalDiamonds).divide(BigDecimal.valueOf(effectiveDays), 2, RoundingMode.HALF_UP)
         } else BigDecimal.ZERO.setScale(2)
-        val daysRemaining = ChronoUnit.DAYS.between(LocalDate.now(zone), input.targetDate).coerceAtLeast(0L)
+        val daysRemaining = ChronoUnit.DAYS.between(input.todayDate, input.targetDate).coerceAtLeast(0L)
         val estimatedDaysToTarget = estimateDaysToTarget(remaining, average)
         return CalculationResult.Success(Projection(
             currentDiamonds = input.currentDiamonds,
