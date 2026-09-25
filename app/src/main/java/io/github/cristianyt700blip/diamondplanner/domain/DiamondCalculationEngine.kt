@@ -35,32 +35,38 @@ object DiamondCalculationEngine {
         val allOccurrences = ArrayList<Pair<DiamondSource, Occurrence>>()
         var additionalDiamonds = 0L
         input.sources.forEach { source ->
-            val raw = if (source.enabled && source.includeInCalculation) {
-                occurrences(source, input, firstDate, lastDate, zone)
-            } else emptyList()
-            val unique = LinkedHashMap<String, Occurrence>()
-            raw.forEach { unique.putIfAbsent(it.key, it) }
-            var total = 0L
-            unique.values.forEach { total = Math.addExact(total, it.amount) }
-            additionalDiamonds = Math.addExact(additionalDiamonds, total)
-            unique.values.forEach { allOccurrences += source to it }
-            breakdown += BreakdownLine(
-                sourceId = source.id,
-                name = source.name,
-                type = sourceType(source),
-                enabled = source.enabled,
-                included = source.enabled && source.includeInCalculation && unique.isNotEmpty(),
-                occurrences = unique.size.toLong(),
-                amountPerOccurrence = source.amount,
-                total = total,
-                eventDate = eventDate(source),
-                loginCycleStartDate = (source as? LoginCycleSource)?.let {
-                    input.startDate.plusDays(it.cycleStartOffsetDays.toLong())
-                },
-                loginCycleDurationDays = (source as? LoginCycleSource)?.cycleDurationDays,
-                category = source.category(),
-                nextRewardDates = unique.values.map { it.dateTime }.sorted().take(8),
-            )
+            try {
+                val raw = if (source.enabled && source.includeInCalculation) {
+                    occurrences(source, input, firstDate, lastDate, zone)
+                } else emptyList()
+                val unique = LinkedHashMap<String, Occurrence>()
+                raw.forEach { unique.putIfAbsent(it.key, it) }
+                var total = 0L
+                unique.values.forEach { total = Math.addExact(total, it.amount) }
+                additionalDiamonds = Math.addExact(additionalDiamonds, total)
+                unique.values.forEach { allOccurrences += source to it }
+                breakdown += BreakdownLine(
+                    sourceId = source.id,
+                    name = source.name,
+                    type = sourceType(source),
+                    enabled = source.enabled,
+                    included = source.enabled && source.includeInCalculation && unique.isNotEmpty(),
+                    occurrences = unique.size.toLong(),
+                    amountPerOccurrence = source.amount,
+                    total = total,
+                    eventDate = eventDate(source),
+                    loginCycleStartDate = (source as? LoginCycleSource)?.let {
+                        input.startDate.plusDays(it.cycleStartOffsetDays.toLong())
+                    },
+                    loginCycleDurationDays = (source as? LoginCycleSource)?.cycleDurationDays,
+                    category = source.category(),
+                    nextRewardDates = unique.values.map { it.dateTime }.sorted().take(8),
+                )
+            } catch (_: ArithmeticException) {
+                return CalculationResult.Failure(
+                    CalculationError(CalculationErrorCode.OVERFLOW, sourceId = source.id),
+                )
+            }
         }
         val projected = Math.addExact(input.currentDiamonds, additionalDiamonds)
         val target = input.targetDiamonds
@@ -73,7 +79,9 @@ object DiamondCalculationEngine {
             .map { (source, occurrence) ->
                 UpcomingReward(source.id, source.name, occurrence.amount, occurrence.dateTime, source.category(), source.icon())
             }.toList()
-        val categoryTotals = breakdown.groupBy { it.category }.mapValues { (_, lines) -> lines.sumOf { it.total } }
+        val categoryTotals = breakdown.groupBy { it.category }.mapValues { (_, lines) ->
+            lines.fold(0L) { total, line -> Math.addExact(total, line.total) }
+        }
         val average = if (effectiveDays > 0L) {
             BigDecimal.valueOf(additionalDiamonds).divide(BigDecimal.valueOf(effectiveDays), 2, RoundingMode.HALF_UP)
         } else BigDecimal.ZERO.setScale(2)
@@ -110,14 +118,41 @@ object DiamondCalculationEngine {
             if (source.id.isBlank()) return CalculationError(CalculationErrorCode.INVALID_SOURCE_ID, sourceId = source.id)
             if (!ids.add(source.id)) return CalculationError(CalculationErrorCode.DUPLICATE_SOURCE_ID, sourceId = source.id)
             if (source.amount < 0L) return CalculationError(CalculationErrorCode.NEGATIVE_AMOUNT, sourceId = source.id)
-            val invalid = when (source) {
-                is LoginCycleSource -> source.cycleStartOffsetDays < 0 || source.cycleDurationDays <= 0
-                is LoginRewardSource -> source.cycleDurationDays <= 0 || source.rewards.any { it.amount < 0L }
-                is SpecialLoginSource -> source.everyNDays <= 0 || source.rewards.any { it.amount < 0L }
-                is AdvancedEventSource -> source.everyNDays <= 0 || source.rewards.any { it.amount < 0L }
-                else -> false
+            when (source) {
+                is LoginCycleSource -> {
+                    if (source.cycleStartOffsetDays < 0 || source.cycleDurationDays <= 0) {
+                        return CalculationError(CalculationErrorCode.INVALID_LOGIN_CYCLE, sourceId = source.id)
+                    }
+                }
+                is LoginRewardSource -> {
+                    if (source.rewards.any { it.amount < 0L }) {
+                        return CalculationError(CalculationErrorCode.NEGATIVE_AMOUNT, sourceId = source.id)
+                    }
+                    val cycleDays = source.rewards.map { it.dayOfCycle }
+                    val invalid = source.cycleDurationDays <= 0 ||
+                        source.rewards.isEmpty() ||
+                        source.endDate?.isBefore(source.startDate) == true ||
+                        source.rewards.any { rule ->
+                            val day = rule.dayOfCycle
+                            rule.date != null || day == null || day < 1 || day > source.cycleDurationDays
+                        } ||
+                        cycleDays.distinct().size != cycleDays.size
+                    if (invalid) {
+                        return CalculationError(CalculationErrorCode.INVALID_LOGIN_CYCLE, sourceId = source.id)
+                    }
+                }
+                is SpecialLoginSource -> {
+                    if (source.everyNDays <= 0 || source.rewards.any { it.amount < 0L }) {
+                        return CalculationError(CalculationErrorCode.INVALID_EVENT, sourceId = source.id)
+                    }
+                }
+                is AdvancedEventSource -> {
+                    if (source.everyNDays <= 0 || source.rewards.any { it.amount < 0L }) {
+                        return CalculationError(CalculationErrorCode.INVALID_EVENT, sourceId = source.id)
+                    }
+                }
+                else -> Unit
             }
-            if (invalid) return CalculationError(CalculationErrorCode.INVALID_EVENT, sourceId = source.id)
         }
         return null
     }
@@ -208,7 +243,11 @@ object DiamondCalculationEngine {
             RecurrenceType.EXACT_DATES -> source.exactDates
         }
         return values.filter { !it.isBefore(source.startDate) && !it.isAfter(last) }
-            .map { date -> date to if (source.rewards.isEmpty()) source.amount else source.rewards.sumOf { it.amount } }
+            .map { date ->
+                date to if (source.rewards.isEmpty()) source.amount else source.rewards.fold(0L) { total, reward ->
+                    Math.addExact(total, reward.amount)
+                }
+            }
     }
 
     private fun advancedDates(source: AdvancedEventSource, first: LocalDate, last: LocalDate, zone: ZoneId): List<Occurrence> {
@@ -230,7 +269,9 @@ object DiamondCalculationEngine {
             val instant = dateTime.atZone(zone).toInstant()
             val endInstant = source.endDateTime?.atZone(zone)?.toInstant()
             if (instant >= firstInstant && instant < lastInstant && (endInstant == null || instant.isBefore(endInstant))) {
-                val amount = if (source.rewards.isEmpty()) source.amount else source.rewards.sumOf { it.amount }
+                val amount = if (source.rewards.isEmpty()) source.amount else source.rewards.fold(0L) { total, reward ->
+                    Math.addExact(total, reward.amount)
+                }
                 listOf(Occurrence("${source.id}:advanced:$date", dateTime, amount))
             } else emptyList()
         }

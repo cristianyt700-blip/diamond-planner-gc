@@ -127,7 +127,7 @@ class PeriodAndSourceTest {
                 sources = listOf(
                     DailyMissionSource("daily", "Diarias", 4L),
                     WeeklyMissionSource("weekly", "Semanales", 5L),
-                    WeeklyPvpSource("pvp", "PvP", 10L),
+                    WeeklyPvpSource("pvp", "PvP", 10L, enabled = true),
                     LoginCycleSource("login", "Login", 2L, 0, 3),
                     CustomDailySource("custom-daily", "Personalizada diaria", 3L),
                     CustomWeeklySource("custom-weekly", "Personalizada semanal", 7L),

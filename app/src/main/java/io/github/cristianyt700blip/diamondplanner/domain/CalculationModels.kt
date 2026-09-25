@@ -40,7 +40,9 @@ data class LoginRewardSource(
     val rewards: List<RewardRule> = defaultLoginRewards(),
     override val enabled: Boolean = false,
 ) : DiamondSource {
-    fun totalConfiguredAmount(): Long = rewards.sumOf { it.amount }
+    fun totalConfiguredAmount(): Long = rewards.fold(0L) { total, reward ->
+        Math.addExact(total, reward.amount)
+    }
 }
 
 data class SpecialLoginSource(
