@@ -9,103 +9,112 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.cristianyt700blip.diamondplanner.domain.CalculationInput
 import io.github.cristianyt700blip.diamondplanner.domain.DailyMissionSource
-import io.github.cristianyt700blip.diamondplanner.domain.LoginCycleSource
+import io.github.cristianyt700blip.diamondplanner.domain.KnighthoodLoginSource
+import io.github.cristianyt700blip.diamondplanner.domain.LoginRewardSource
+import io.github.cristianyt700blip.diamondplanner.domain.SpecialLoginSource
+import io.github.cristianyt700blip.diamondplanner.domain.WeeklyCalculationMode
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyMissionSource
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyPvpSource
+import io.github.cristianyt700blip.diamondplanner.domain.defaultLoginRewards
 import java.io.IOException
+import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
-
+import kotlinx.serialization.json.Json
 
 val Context.plannerDataStore: DataStore<Preferences> by preferencesDataStore(name = "planner_state")
 
 data class PlannerAppState(
     val input: CalculationInput,
     val lastProjection: io.github.cristianyt700blip.diamondplanner.domain.Projection? = null,
+    val language: String = SYSTEM_LANGUAGE,
+    val themeMode: String = "SYSTEM",
+    val tutorialCompleted: Boolean = false,
+    val tutorialStep: Int = 0,
 )
 
 interface PlannerRepository {
     val state: Flow<PlannerAppState>
-
     suspend fun save(state: PlannerAppState)
 }
 
-class DefaultPlannerRepository(
-    private val dataStore: DataStore<Preferences>,
-) : PlannerRepository {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-    }
+class DefaultPlannerRepository(private val dataStore: DataStore<Preferences>) : PlannerRepository {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val stateKey = stringPreferencesKey("planner_state_v1")
 
     override val state: Flow<PlannerAppState> = dataStore.data
-        .catch { exception ->
-            if (exception is IOException) emit(emptyPreferences()) else throw exception
-        }
+        .catch { exception -> if (exception is IOException) emit(emptyPreferences()) else throw exception }
         .map { preferences -> decode(preferences[stateKey]) ?: defaultState() }
 
     override suspend fun save(state: PlannerAppState) {
-        dataStore.edit { preferences ->
-            preferences[stateKey] = json.encodeToString(state.toStored())
-        }
+        dataStore.edit { preferences -> preferences[stateKey] = json.encodeToString(state.toStored()) }
     }
 
     private fun decode(raw: String?): PlannerAppState? {
         if (raw.isNullOrBlank()) return null
-        return runCatching {
-            json.decodeFromString<StoredPlannerState>(raw)
-        }.getOrNull()?.takeIf { it.schemaVersion == CURRENT_SCHEMA_VERSION }?.toDomain()
+        return runCatching { json.decodeFromString<StoredPlannerState>(raw) }.getOrNull()?.toDomain()
     }
 }
 
 private fun PlannerAppState.toStored(): StoredPlannerState {
     val mode = input.weeklyCalculationMode
-    val resetDay = if (mode is io.github.cristianyt700blip.diamondplanner.domain.WeeklyCalculationMode.ResetDay) {
-        mode.dayOfWeek.name
-    } else {
-        "MONDAY"
-    }
     return StoredPlannerState(
         currentDiamonds = input.currentDiamonds,
         startDate = input.startDate.toString(),
         targetDate = input.targetDate.toString(),
         includeStartDate = input.includeStartDate,
         targetDiamonds = input.targetDiamonds,
-        weeklyMode = if (mode is io.github.cristianyt700blip.diamondplanner.domain.WeeklyCalculationMode.ResetDay) {
-            RESET_DAY_MODE
-        } else {
-            COMPLETE_WEEKS_MODE
-        },
-        weeklyResetDay = resetDay,
+        weeklyMode = if (mode is WeeklyCalculationMode.ResetDay) RESET_DAY_MODE else COMPLETE_WEEKS_MODE,
+        weeklyResetDay = (mode as? WeeklyCalculationMode.ResetDay)?.dayOfWeek?.name ?: "MONDAY",
         sources = input.sources.map { it.toStored() },
         lastProjection = lastProjection?.toStored(),
+        language = language,
+        themeMode = themeMode,
+        tutorialCompleted = tutorialCompleted,
+        tutorialStep = tutorialStep,
+        currentUpdatedAt = input.currentUpdatedAt?.toString(),
     )
 }
 
 private fun StoredPlannerState.toDomain(): PlannerAppState? {
+    val start = runCatching { LocalDate.parse(startDate) }.getOrNull() ?: return null
+    val target = runCatching { LocalDate.parse(targetDate) }.getOrNull() ?: return null
     val mode = weeklyModeFromStored(weeklyMode, weeklyResetDay) ?: return null
-    val sources = sources.map { it.toDomain() ?: return null }
-    val start = runCatching { java.time.LocalDate.parse(startDate) }.getOrNull() ?: return null
-    val target = runCatching { java.time.LocalDate.parse(targetDate) }.getOrNull() ?: return null
-    val projection = if (lastProjection == null) null else lastProjection.toDomain() ?: return null
     return PlannerAppState(
         input = CalculationInput(
             currentDiamonds = currentDiamonds,
             startDate = start,
             targetDate = target,
             includeStartDate = includeStartDate,
-            sources = sources,
+            sources = migrateSources(sources, start),
             targetDiamonds = targetDiamonds,
             weeklyCalculationMode = mode,
+            currentUpdatedAt = currentUpdatedAt?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() },
         ),
-        lastProjection = projection,
+        lastProjection = lastProjection?.toDomain(),
+        language = language,
+        themeMode = themeMode,
+        tutorialCompleted = tutorialCompleted || schemaVersion < 2,
+        tutorialStep = tutorialStep,
     )
+}
+
+private fun migrateSources(stored: List<StoredSource>, start: LocalDate): List<io.github.cristianyt700blip.diamondplanner.domain.DiamondSource> {
+    val existing = stored.mapNotNull { it.toDomain(start) }.distinctBy { it.id }
+    val ids = existing.map { it.id }.toMutableSet()
+    val defaults = listOf(
+        DailyMissionSource("daily_missions", amount = 4L),
+        WeeklyMissionSource("weekly_missions", amount = 4L),
+        KnighthoodLoginSource("knighthood_login", amount = 1L),
+        LoginRewardSource("standard_login_reward", startDate = start, rewards = defaultLoginRewards(), enabled = false),
+        SpecialLoginSource("special_login", startDate = start),
+        WeeklyPvpSource("weekly_pvp", enabled = false),
+    )
+    return existing + defaults.filter { ids.add(it.id) }
 }
 
 private fun defaultState(): PlannerAppState {
@@ -115,14 +124,11 @@ private fun defaultState(): PlannerAppState {
             currentDiamonds = 0L,
             startDate = today,
             targetDate = today.plusDays(30),
-            sources = defaultSources(),
+            sources = migrateSources(emptyList(), today),
+            weeklyCalculationMode = WeeklyCalculationMode.ResetDay(DayOfWeek.MONDAY),
         ),
     )
 }
 
-private fun defaultSources() = listOf(
-    DailyMissionSource("daily-missions", "Misiones diarias", 4L),
-    WeeklyMissionSource("weekly-missions", "Misiones semanales", 5L),
-    WeeklyPvpSource("weekly-pvp", "Recompensa PvP semanal", 0L, enabled = false),
-    LoginCycleSource("login-cycle", "Inicio de sesión", 0L, 0, 7, enabled = false),
-)
+/** Visible for migration tests; stable IDs are upserted without discarding custom sources. */
+fun migrateStoredSources(stored: List<StoredSource>, start: LocalDate) = migrateSources(stored, start)

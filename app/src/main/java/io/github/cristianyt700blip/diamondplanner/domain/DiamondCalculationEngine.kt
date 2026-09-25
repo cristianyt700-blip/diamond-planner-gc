@@ -3,288 +3,266 @@ package io.github.cristianyt700blip.diamondplanner.domain
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.DateTimeException
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
+/** Pure calculation engine. Date limits are inclusive; advanced event end is exclusive. */
 object DiamondCalculationEngine {
+    private data class Occurrence(val key: String, val dateTime: LocalDateTime, val amount: Long)
+
     fun calculate(input: CalculationInput): CalculationResult {
         validate(input)?.let { return CalculationResult.Failure(it) }
         return try {
             calculateInternal(input)
         } catch (_: DateTimeException) {
-            CalculationResult.Failure(
-                failure(
-                    CalculationErrorCode.INVALID_LOGIN_CYCLE,
-                    "No se puede representar el ciclo de inicio de sesión con las fechas recibidas.",
-                ),
-            )
+            CalculationResult.Failure(CalculationError(CalculationErrorCode.INVALID_EVENT))
+        } catch (_: ArithmeticException) {
+            CalculationResult.Failure(CalculationError(CalculationErrorCode.OVERFLOW))
         }
     }
 
     private fun calculateInternal(input: CalculationInput): CalculationResult {
-        val daysBetween = ChronoUnit.DAYS.between(input.startDate, input.targetDate)
-        val effectiveDays = if (input.includeStartDate) {
-            Math.addExact(daysBetween, 1L)
-        } else {
-            daysBetween
-        }
-        val effectiveEndDate = if (effectiveDays == 0L) {
-            null
-        } else {
-            input.targetDate.minusDays(if (input.includeStartDate) 0L else 1L)
-        }
-
+        val firstDate = if (input.includeStartDate) input.startDate else input.startDate.plusDays(1)
+        val lastDate = input.targetDate
+        val effectiveDays = if (firstDate.isAfter(lastDate)) 0L
+        else Math.addExact(ChronoUnit.DAYS.between(firstDate, lastDate), 1L)
+        val zone = runCatching { ZoneId.of(input.zoneId) }.getOrElse { ZoneId.systemDefault() }
         val breakdown = ArrayList<BreakdownLine>(input.sources.size)
+        val allOccurrences = ArrayList<Pair<DiamondSource, Occurrence>>()
         var additionalDiamonds = 0L
-        for (source in input.sources) {
-            val occurrences = if (source.enabled) {
-                occurrences(source, input, effectiveDays, effectiveEndDate)
-            } else {
-                0L
-            }
-            val total = safeMultiply(occurrences, source.amount)
-                ?: return overflow(source.id)
-            additionalDiamonds = safeAdd(additionalDiamonds, total)
-                ?: return overflow(source.id)
-            breakdown += breakdownLine(source, input, occurrences, total)
+        input.sources.forEach { source ->
+            val raw = if (source.enabled && source.includeInCalculation) {
+                occurrences(source, input, firstDate, lastDate, zone)
+            } else emptyList()
+            val unique = LinkedHashMap<String, Occurrence>()
+            raw.forEach { unique.putIfAbsent(it.key, it) }
+            var total = 0L
+            unique.values.forEach { total = Math.addExact(total, it.amount) }
+            additionalDiamonds = Math.addExact(additionalDiamonds, total)
+            unique.values.forEach { allOccurrences += source to it }
+            breakdown += BreakdownLine(
+                sourceId = source.id,
+                name = source.name,
+                type = sourceType(source),
+                enabled = source.enabled,
+                included = source.enabled && source.includeInCalculation && unique.isNotEmpty(),
+                occurrences = unique.size.toLong(),
+                amountPerOccurrence = source.amount,
+                total = total,
+                eventDate = eventDate(source),
+                loginCycleStartDate = (source as? LoginCycleSource)?.let {
+                    input.startDate.plusDays(it.cycleStartOffsetDays.toLong())
+                },
+                loginCycleDurationDays = (source as? LoginCycleSource)?.cycleDurationDays,
+                category = source.category(),
+                nextRewardDates = unique.values.map { it.dateTime }.sorted().take(8),
+            )
         }
-
-        val projectedDiamonds = safeAdd(input.currentDiamonds, additionalDiamonds)
-            ?: return overflow(null)
+        val projected = Math.addExact(input.currentDiamonds, additionalDiamonds)
         val target = input.targetDiamonds
-        val remaining = if (target != null && projectedDiamonds < target) {
-            target - projectedDiamonds
-        } else {
-            0L
-        }
-        val excess = if (target != null && projectedDiamonds > target) {
-            projectedDiamonds - target
-        } else {
-            0L
-        }
-        val reached = target?.let { projectedDiamonds >= it }
-
-        return CalculationResult.Success(
-            Projection(
-                currentDiamonds = input.currentDiamonds,
-                startDate = input.startDate,
-                targetDate = input.targetDate,
-                effectiveEndDate = effectiveEndDate,
-                includeStartDate = input.includeStartDate,
-                effectiveDays = effectiveDays,
-                weeklyCalculationMode = input.weeklyCalculationMode,
-                breakdown = breakdown,
-                additionalDiamonds = additionalDiamonds,
-                projectedDiamonds = projectedDiamonds,
-                targetDiamonds = target,
-                remainingDiamonds = remaining,
-                excessDiamonds = excess,
-                progressPercent = progressPercent(projectedDiamonds, target),
-                targetReached = reached,
-            ),
-        )
+        val remaining = target?.let { (it - projected).coerceAtLeast(0L) } ?: 0L
+        val excess = target?.let { (projected - it).coerceAtLeast(0L) } ?: 0L
+        val upcoming = allOccurrences.asSequence()
+            .filter { (_, occurrence) -> !occurrence.dateTime.isBefore(LocalDateTime.now(zone)) }
+            .sortedBy { (_, occurrence) -> occurrence.dateTime }
+            .take(20)
+            .map { (source, occurrence) ->
+                UpcomingReward(source.id, source.name, occurrence.amount, occurrence.dateTime, source.category(), source.icon())
+            }.toList()
+        val categoryTotals = breakdown.groupBy { it.category }.mapValues { (_, lines) -> lines.sumOf { it.total } }
+        val average = if (effectiveDays > 0L) {
+            BigDecimal.valueOf(additionalDiamonds).divide(BigDecimal.valueOf(effectiveDays), 2, RoundingMode.HALF_UP)
+        } else BigDecimal.ZERO.setScale(2)
+        val daysRemaining = ChronoUnit.DAYS.between(LocalDate.now(zone), input.targetDate).coerceAtLeast(0L)
+        return CalculationResult.Success(Projection(
+            currentDiamonds = input.currentDiamonds,
+            startDate = input.startDate,
+            targetDate = input.targetDate,
+            effectiveEndDate = lastDate.takeUnless { effectiveDays == 0L },
+            includeStartDate = input.includeStartDate,
+            effectiveDays = effectiveDays,
+            weeklyCalculationMode = input.weeklyCalculationMode,
+            breakdown = breakdown,
+            additionalDiamonds = additionalDiamonds,
+            projectedDiamonds = projected,
+            targetDiamonds = target,
+            remainingDiamonds = remaining,
+            excessDiamonds = excess,
+            progressPercent = progress(projected, target),
+            targetReached = target?.let { projected >= it },
+            averagePerDay = average,
+            daysRemaining = daysRemaining,
+            categoryTotals = categoryTotals,
+            upcomingRewards = upcoming,
+        ))
     }
-    private fun validate(input: CalculationInput): CalculationError? {
-        if (input.currentDiamonds < 0L) {
-            return failure(
-                CalculationErrorCode.NEGATIVE_CURRENT_DIAMONDS,
-                "La cantidad actual de diamantes no puede ser negativa.",
-            )
-        }
-        if (input.targetDiamonds != null && input.targetDiamonds < 0L) {
-            return failure(
-                CalculationErrorCode.NEGATIVE_TARGET_DIAMONDS,
-                "El objetivo de diamantes no puede ser negativa.",
-            )
-        }
-        if (input.targetDate.isBefore(input.startDate)) {
-            return failure(
-                CalculationErrorCode.INVALID_DATE_RANGE,
-                "La fecha objetivo no puede ser anterior a la fecha inicial.",
-            )
-        }
 
+    private fun validate(input: CalculationInput): CalculationError? {
+        if (input.currentDiamonds < 0L) return CalculationError(CalculationErrorCode.NEGATIVE_CURRENT_DIAMONDS)
+        if (input.targetDiamonds?.let { it < 0L } == true) return CalculationError(CalculationErrorCode.NEGATIVE_TARGET_DIAMONDS)
+        if (input.targetDate.isBefore(input.startDate)) return CalculationError(CalculationErrorCode.INVALID_DATE_RANGE)
         val ids = HashSet<String>()
-        for (source in input.sources) {
-            if (source.id.isBlank()) {
-                return failure(
-                    CalculationErrorCode.INVALID_SOURCE_ID,
-                    "Todas las fuentes deben tener un identificador.",
-                )
+        input.sources.forEach { source ->
+            if (source.id.isBlank()) return CalculationError(CalculationErrorCode.INVALID_SOURCE_ID, sourceId = source.id)
+            if (!ids.add(source.id)) return CalculationError(CalculationErrorCode.DUPLICATE_SOURCE_ID, sourceId = source.id)
+            if (source.amount < 0L) return CalculationError(CalculationErrorCode.NEGATIVE_AMOUNT, sourceId = source.id)
+            val invalid = when (source) {
+                is LoginCycleSource -> source.cycleStartOffsetDays < 0 || source.cycleDurationDays <= 0
+                is LoginRewardSource -> source.cycleDurationDays <= 0 || source.rewards.any { it.amount < 0L }
+                is SpecialLoginSource -> source.everyNDays <= 0 || source.rewards.any { it.amount < 0L }
+                is AdvancedEventSource -> source.everyNDays <= 0 || source.rewards.any { it.amount < 0L }
+                else -> false
             }
-            if (!ids.add(source.id)) {
-                return failure(
-                    CalculationErrorCode.DUPLICATE_SOURCE_ID,
-                    "Hay más de una fuente con el identificador '${source.id}'.",
-                    source.id,
-                )
-            }
-            if (source.amount < 0L) {
-                return failure(
-                    CalculationErrorCode.NEGATIVE_AMOUNT,
-                    "La cantidad de '${source.name}' no puede ser negativa.",
-                    source.id,
-                )
-            }
-            if (source is LoginCycleSource) {
-                if (source.cycleStartOffsetDays < 0 || source.cycleDurationDays <= 0) {
-                    return failure(
-                        CalculationErrorCode.INVALID_LOGIN_CYCLE,
-                        "El ciclo necesita un desplazamiento no negativo y una duración positiva.",
-                        source.id,
-                    )
-                }
-                try {
-                    sourceCycle(source, input.startDate)
-                } catch (_: DateTimeException) {
-                    return failure(
-                        CalculationErrorCode.INVALID_LOGIN_CYCLE,
-                        "El ciclo de inicio de sesión no tiene fechas compatibles.",
-                        source.id,
-                    )
-                }
-            }
+            if (invalid) return CalculationError(CalculationErrorCode.INVALID_EVENT, sourceId = source.id)
         }
         return null
-    }
-
-    private fun sourceCycle(
-        source: LoginCycleSource,
-        startDate: LocalDate,
-    ): Pair<LocalDate, LocalDate> {
-        val cycleStart = startDate.plusDays(source.cycleStartOffsetDays.toLong())
-        val cycleEnd = cycleStart.plusDays((source.cycleDurationDays - 1).toLong())
-        return cycleStart to cycleEnd
     }
 
     private fun occurrences(
         source: DiamondSource,
         input: CalculationInput,
-        effectiveDays: Long,
-        effectiveEndDate: LocalDate?,
-    ): Long = when (source) {
-        is DailyMissionSource, is CustomDailySource -> effectiveDays
-        is WeeklyMissionSource, is WeeklyPvpSource, is CustomWeeklySource ->
-            weeklyDeliveries(effectiveDays, input.startDate, input.weeklyCalculationMode)
-        is LoginCycleSource -> loginOccurrences(source, input, effectiveEndDate)
-        is OneTimeEventSource -> oneTimeOccurrences(source.date, input, effectiveEndDate)
-        is CustomOneTimeSource -> oneTimeOccurrences(source.date, input, effectiveEndDate)
+        firstDate: LocalDate,
+        lastDate: LocalDate,
+        zone: ZoneId,
+    ): List<Occurrence> {
+        if (lastDate.isBefore(firstDate)) return emptyList()
+        return when (source) {
+            is DailyMissionSource, is CustomDailySource, is KnighthoodLoginSource ->
+                dates(firstDate, lastDate).map { date -> occurrence(source.id, "date:$date", date, source.amount) }
+            is WeeklyMissionSource, is WeeklyPvpSource, is CustomWeeklySource ->
+                weeklyDates(firstDate, lastDate, input).map { date -> occurrence(source.id, "date:$date", date, source.amount) }
+            is LoginCycleSource -> legacyLoginDates(source, input, firstDate, lastDate)
+                .map { date -> occurrence(source.id, "date:$date", date, source.amount) }
+            is LoginRewardSource -> loginRewardDates(source, firstDate, lastDate)
+                .map { (date, reward) -> occurrence(source.id, "reward:${reward.id}:$date", date, reward.amount) }
+            is SpecialLoginSource -> specialLoginDates(source, firstDate, lastDate)
+                .map { (date, amount) -> occurrence(source.id, "date:$date", date, amount) }
+            is OneTimeEventSource -> listOfNotNull(
+                occurrence(source.id, "event:${source.date}", source.date, source.amount)
+                    .takeIf { !source.date.isBefore(firstDate) && !source.date.isAfter(lastDate) },
+            )
+            is CustomOneTimeSource -> listOfNotNull(
+                occurrence(source.id, "event:${source.date}", source.date, source.amount)
+                    .takeIf { !source.date.isBefore(firstDate) && !source.date.isAfter(lastDate) },
+            )
+            is AdvancedEventSource -> advancedDates(source, firstDate, lastDate, zone)
+        }
     }
 
-    private fun weeklyDeliveries(
-        effectiveDays: Long,
-        startDate: LocalDate,
-        mode: WeeklyCalculationMode,
-    ): Long {
-        if (effectiveDays <= 0L) return 0L
-        return when (mode) {
-            WeeklyCalculationMode.CompleteWeeks -> effectiveDays / 7L
-            is WeeklyCalculationMode.ResetDay -> {
-                val startIndex = startDate.dayOfWeek.value - 1
-                val resetIndex = mode.dayOfWeek.value - 1
-                val offset = Math.floorMod(resetIndex - startIndex, 7).toLong()
-                if (offset >= effectiveDays) {
-                    0L
-                } else {
-                    1L + (effectiveDays - offset - 1L) / 7L
-                }
+    private fun dates(first: LocalDate, last: LocalDate): List<LocalDate> {
+        val result = ArrayList<LocalDate>()
+        var date = first
+        while (!date.isAfter(last)) {
+            result += date
+            date = date.plusDays(1)
+        }
+        return result
+    }
+
+    private fun occurrence(sourceId: String, suffix: String, date: LocalDate, amount: Long): Occurrence =
+        Occurrence("$sourceId:$suffix", date.atStartOfDay(), amount)
+
+    private fun weeklyDates(first: LocalDate, last: LocalDate, input: CalculationInput): List<LocalDate> =
+        when (val mode = input.weeklyCalculationMode) {
+            WeeklyCalculationMode.CompleteWeeks ->
+                generateSequence(first.plusDays(6L)) { it.plusDays(7L) }.takeWhile { !it.isAfter(last) }.toList()
+            is WeeklyCalculationMode.ResetDay -> dates(first, last).filter { it.dayOfWeek == mode.dayOfWeek }
+        }
+
+    private fun legacyLoginDates(source: LoginCycleSource, input: CalculationInput, first: LocalDate, last: LocalDate): List<LocalDate> {
+        val start = input.startDate.plusDays(source.cycleStartOffsetDays.toLong())
+        val end = start.plusDays(source.cycleDurationDays.toLong() - 1L)
+        return dates(maxOf(start, first), minOf(end, last))
+    }
+
+    private fun loginRewardDates(source: LoginRewardSource, first: LocalDate, last: LocalDate): List<Pair<LocalDate, RewardRule>> {
+        val result = ArrayList<Pair<LocalDate, RewardRule>>()
+        var cycleStart = source.startDate
+        var cycle = 0
+        while (!cycleStart.isAfter(last) && (source.repeats || cycle == 0)) {
+            source.rewards.forEach { rule ->
+                val date = rule.date ?: cycleStart.plusDays((rule.dayOfCycle ?: 1).toLong() - 1L)
+                if (!date.isBefore(first) && !date.isAfter(last) && !date.isBefore(source.startDate) &&
+                    (source.endDate == null || !date.isAfter(source.endDate))
+                ) result += date to rule
             }
+            cycle++
+            cycleStart = cycleStart.plusDays(source.cycleDurationDays.toLong())
+        }
+        return result
+    }
+
+    private fun specialLoginDates(source: SpecialLoginSource, first: LocalDate, last: LocalDate): List<Pair<LocalDate, Long>> {
+        val end = minOf(source.endDate ?: last, last)
+        val values = when (source.recurrence) {
+            RecurrenceType.ONCE -> listOf(source.startDate)
+            RecurrenceType.DAILY -> dates(maxOf(source.startDate, first), end)
+            RecurrenceType.EVERY_N_DAYS -> generateSequence(maxOf(source.startDate, first)) { it.plusDays(source.everyNDays.toLong()) }
+                .takeWhile { !it.isAfter(end) }.toList()
+            RecurrenceType.WEEKLY -> dates(maxOf(source.startDate, first), end).filter { it.dayOfWeek == source.startDate.dayOfWeek }
+            RecurrenceType.SELECTED_WEEKDAYS -> dates(maxOf(source.startDate, first), end).filter { it.dayOfWeek in source.selectedWeekdays }
+            RecurrenceType.EXACT_DATES -> source.exactDates
+        }
+        return values.filter { !it.isBefore(source.startDate) && !it.isAfter(last) }
+            .map { date -> date to if (source.rewards.isEmpty()) source.amount else source.rewards.sumOf { it.amount } }
+    }
+
+    private fun advancedDates(source: AdvancedEventSource, first: LocalDate, last: LocalDate, zone: ZoneId): List<Occurrence> {
+        val startDate = source.startDateTime.toLocalDate()
+        val endDate = source.endDateTime?.toLocalDate() ?: last
+        val values = when (source.recurrence) {
+            RecurrenceType.ONCE -> listOf(startDate)
+            RecurrenceType.DAILY -> dates(maxOf(startDate, first), minOf(endDate, last))
+            RecurrenceType.EVERY_N_DAYS -> generateSequence(maxOf(startDate, first)) { it.plusDays(source.everyNDays.toLong()) }
+                .takeWhile { !it.isAfter(minOf(endDate, last)) }.toList()
+            RecurrenceType.WEEKLY -> dates(maxOf(startDate, first), minOf(endDate, last)).filter { it.dayOfWeek == startDate.dayOfWeek }
+            RecurrenceType.SELECTED_WEEKDAYS -> dates(maxOf(startDate, first), minOf(endDate, last)).filter { it.dayOfWeek in source.selectedWeekdays }
+            RecurrenceType.EXACT_DATES -> source.exactDates
+        }
+        val firstInstant = first.atStartOfDay(zone).toInstant()
+        val lastInstant = last.plusDays(1).atStartOfDay(zone).toInstant()
+        return values.flatMap { date ->
+            val dateTime = if (source.recurrence == RecurrenceType.ONCE) source.startDateTime else LocalDateTime.of(date, source.deliveryTime)
+            val instant = dateTime.atZone(zone).toInstant()
+            val endInstant = source.endDateTime?.atZone(zone)?.toInstant()
+            if (instant >= firstInstant && instant < lastInstant && (endInstant == null || instant.isBefore(endInstant))) {
+                val amount = if (source.rewards.isEmpty()) source.amount else source.rewards.sumOf { it.amount }
+                listOf(Occurrence("${source.id}:advanced:$date", dateTime, amount))
+            } else emptyList()
         }
     }
 
-    private fun loginOccurrences(
-        source: LoginCycleSource,
-        input: CalculationInput,
-        effectiveEndDate: LocalDate?,
-    ): Long {
-        val endDate = effectiveEndDate ?: return 0L
-        val (cycleStart, cycleEnd) = sourceCycle(source, input.startDate)
-        val overlapStart = if (cycleStart.isBefore(input.startDate)) input.startDate else cycleStart
-        val overlapEnd = if (cycleEnd.isAfter(endDate)) endDate else cycleEnd
-        if (overlapStart.isAfter(overlapEnd)) return 0L
-        return Math.addExact(ChronoUnit.DAYS.between(overlapStart, overlapEnd), 1L)
-    }
-
-    private fun oneTimeOccurrences(
-        eventDate: LocalDate,
-        input: CalculationInput,
-        effectiveEndDate: LocalDate?,
-    ): Long {
-        if (effectiveEndDate == null) return 0L
-        return if (!eventDate.isBefore(input.startDate) && !eventDate.isAfter(effectiveEndDate)) 1L else 0L
-    }
-
-    private fun breakdownLine(
-        source: DiamondSource,
-        input: CalculationInput,
-        occurrences: Long,
-        total: Long,
-    ): BreakdownLine {
-        val eventDate = when (source) {
-            is OneTimeEventSource -> source.date
-            is CustomOneTimeSource -> source.date
-            else -> null
-        }
-        val cycle = (source as? LoginCycleSource)?.let { sourceCycle(it, input.startDate) }
-        return BreakdownLine(
-            sourceId = source.id,
-            name = source.name,
-            type = sourceType(source),
-            enabled = source.enabled,
-            included = source.enabled && occurrences > 0L,
-            occurrences = occurrences,
-            amountPerOccurrence = source.amount,
-            total = total,
-            eventDate = eventDate,
-            loginCycleStartDate = cycle?.first,
-            loginCycleDurationDays = (source as? LoginCycleSource)?.cycleDurationDays,
-        )
+    private fun eventDate(source: DiamondSource): LocalDate? = when (source) {
+        is OneTimeEventSource -> source.date
+        is CustomOneTimeSource -> source.date
+        is AdvancedEventSource -> source.startDateTime.toLocalDate()
+        else -> null
     }
 
     private fun sourceType(source: DiamondSource): SourceType = when (source) {
         is DailyMissionSource -> SourceType.DAILY_MISSION
         is WeeklyMissionSource -> SourceType.WEEKLY_MISSION
+        is KnighthoodLoginSource -> SourceType.KNIGHTHOOD_LOGIN
         is WeeklyPvpSource -> SourceType.WEEKLY_PVP
+        is LoginRewardSource -> SourceType.LOGIN_REWARD
         is LoginCycleSource -> SourceType.LOGIN_CYCLE
+        is SpecialLoginSource -> SourceType.SPECIAL_LOGIN
         is OneTimeEventSource -> SourceType.EVENT
+        is AdvancedEventSource -> SourceType.ADVANCED_EVENT
         is CustomDailySource -> SourceType.CUSTOM_DAILY
         is CustomWeeklySource -> SourceType.CUSTOM_WEEKLY
         is CustomOneTimeSource -> SourceType.CUSTOM_ONE_TIME
     }
 
-    private fun progressPercent(projected: Long, target: Long?): BigDecimal? {
+    private fun progress(projected: Long, target: Long?): BigDecimal? {
         if (target == null) return null
         if (target == 0L) return BigDecimal("100.00")
-        val percent = BigDecimal.valueOf(projected)
-            .multiply(BigDecimal.valueOf(100L))
+        return BigDecimal.valueOf(projected).multiply(BigDecimal.valueOf(100L))
             .divide(BigDecimal.valueOf(target), 2, RoundingMode.HALF_UP)
-        return if (percent > BigDecimal("100.00")) BigDecimal("100.00") else percent
+            .coerceAtMost(BigDecimal("100.00"))
     }
-
-    private fun safeAdd(left: Long, right: Long): Long? = try {
-        Math.addExact(left, right)
-    } catch (_: ArithmeticException) {
-        null
-    }
-
-    private fun safeMultiply(left: Long, right: Long): Long? = try {
-        Math.multiplyExact(left, right)
-    } catch (_: ArithmeticException) {
-        null
-    }
-
-    private fun overflow(sourceId: String?): CalculationResult.Failure = CalculationResult.Failure(
-        failure(
-            CalculationErrorCode.OVERFLOW,
-            "El cálculo supera el rango seguro de números enteros de 64 bits.",
-            sourceId,
-        ),
-    )
-
-    private fun failure(
-        code: CalculationErrorCode,
-        message: String,
-        sourceId: String? = null,
-    ): CalculationError = CalculationError(code, message, sourceId)
 }
-

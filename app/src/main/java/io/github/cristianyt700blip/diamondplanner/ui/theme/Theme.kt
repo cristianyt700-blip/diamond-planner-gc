@@ -7,35 +7,20 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-private val LightColorScheme = lightColorScheme(
-    primary = Color(0xFF006A6A),
-    onPrimary = Color.White,
-    secondary = Color(0xFF4A6363),
-    onSecondary = Color.White,
-    background = Color(0xFFFAFDFC),
-    onBackground = Color(0xFF191C1C),
-    surface = Color(0xFFFAFDFC),
-    onSurface = Color(0xFF191C1C),
+private val LightColors = lightColorScheme(
+    primary = Color(0xFF006A6A), onPrimary = Color.White,
+    secondary = Color(0xFF4A6363), onSecondary = Color.White,
+    tertiary = Color(0xFF8A6A00), background = Color(0xFFFAFDFC),
+    surface = Color(0xFFFAFDFC), onSurface = Color(0xFF191C1C),
 )
-
-private val DarkColorScheme = darkColorScheme(
-    primary = Color(0xFF4DDADA),
-    onPrimary = Color(0xFF003737),
-    secondary = Color(0xFFB1CCCC),
-    onSecondary = Color(0xFF1D3535),
-    background = Color(0xFF191C1C),
-    onBackground = Color(0xFFE0E3E2),
-    surface = Color(0xFF191C1C),
-    onSurface = Color(0xFFE0E3E2),
+private val DarkColors = darkColorScheme(
+    primary = Color(0xFF4DDADA), onPrimary = Color(0xFF003737),
+    secondary = Color(0xFFB1CCCC), onSecondary = Color(0xFF1D3535),
+    tertiary = Color(0xFFF0C34E), background = Color(0xFF101516),
+    surface = Color(0xFF101516), onSurface = Color(0xFFE0E3E2),
 )
 
 @Composable
-fun DiamondPlannerTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    content: @Composable () -> Unit,
-) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
-        content = content,
-    )
+fun DiamondPlannerTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = if (darkTheme) DarkColors else LightColors, content = content)
 }

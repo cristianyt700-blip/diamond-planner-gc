@@ -1,35 +1,54 @@
 package io.github.cristianyt700blip.diamondplanner.ui
 
-import androidx.compose.foundation.horizontalScroll
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.os.LocaleListCompat
 import io.github.cristianyt700blip.diamondplanner.PlannerUiState
+import io.github.cristianyt700blip.diamondplanner.PlannerViewModel
+import io.github.cristianyt700blip.diamondplanner.R
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyCalculationMode
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
 
+private const val FACEBOOK_URL =
+    "https://www.facebook.com/p/El-Rinc%C3%B3n-de-Liones-7DS-Grand-CrossOrigin-61554262902920/"
+
 @Composable
-fun SettingsScreen(
-    state: PlannerUiState,
-    onWeeklyModeChanged: (WeeklyCalculationMode) -> Unit,
-    onResetDayChanged: (DayOfWeek) -> Unit,
-    onSave: () -> Unit,
-) {
+fun SettingsScreen(state: PlannerUiState, viewModel: PlannerViewModel, context: Context) {
+    var confirmRestore by remember { mutableStateOf(false) }
+    var confirmDeleteFinished by remember { mutableStateOf(false) }
+    var confirmReset by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -37,57 +56,175 @@ fun SettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Ajustes", style = MaterialTheme.typography.headlineSmall)
-        Text("Cálculo semanal", style = MaterialTheme.typography.titleMedium)
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = state.weeklyCalculationMode is WeeklyCalculationMode.CompleteWeeks,
-                        onClick = { onWeeklyModeChanged(WeeklyCalculationMode.CompleteWeeks) },
-                    )
-                    Text("Semanas completas de siete días")
-                }
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = state.weeklyCalculationMode is WeeklyCalculationMode.ResetDay,
-                        onClick = {
-                            onWeeklyModeChanged(WeeklyCalculationMode.ResetDay(state.weeklyResetDay))
-                        },
-                    )
-                    Text("Día específico de reinicio")
-                }
-            }
+        Text(stringResource(R.string.settings), style = MaterialTheme.typography.headlineMedium)
+
+        SettingsCard(stringResource(R.string.weekly_calculation)) {
+            RadioRow(
+                label = stringResource(R.string.full_weeks),
+                selected = state.weeklyCalculationMode is WeeklyCalculationMode.CompleteWeeks,
+            ) { viewModel.updateWeeklyMode(WeeklyCalculationMode.CompleteWeeks) }
+            RadioRow(
+                label = stringResource(R.string.specific_reset_day),
+                selected = state.weeklyCalculationMode is WeeklyCalculationMode.ResetDay,
+            ) { viewModel.updateWeeklyMode(WeeklyCalculationMode.ResetDay(state.weeklyResetDay)) }
+            Text(stringResource(R.string.reset_day), style = MaterialTheme.typography.titleSmall)
+            DaySelector(state.weeklyResetDay, viewModel::updateWeeklyResetDay)
         }
-        Text("Día de reinicio", style = MaterialTheme.typography.titleMedium)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            DayOfWeek.values().forEach { day ->
-                OutlinedButton(
-                    onClick = { onResetDayChanged(day) },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(day.getDisplayName(TextStyle.SHORT, Locale.getDefault()))
-                }
-            }
+
+        SettingsCard(stringResource(R.string.language)) {
+            LanguageRow(
+                label = stringResource(R.string.use_system_language),
+                selected = state.language == "system",
+            ) { changeLanguage(viewModel, "system") }
+            LanguageRow(
+                label = stringResource(R.string.spanish),
+                selected = state.language == "es",
+            ) { changeLanguage(viewModel, "es") }
+            LanguageRow(
+                label = stringResource(R.string.english),
+                selected = state.language == "en",
+            ) { changeLanguage(viewModel, "en") }
         }
-        Text(
-            "El método de reinicio se aplica a misiones semanales, PvP y fuentes personalizadas semanales.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Button(onClick = onSave, modifier = Modifier.fillMaxWidth()) { Text("Guardar ajustes") }
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Acerca de", style = MaterialTheme.typography.titleMedium)
-                Text("Diamond Planner GC - No oficial")
-                Text("No está afiliada al desarrollador del juego.")
-                Text("Los cálculos son estimaciones manuales basadas en los datos que introduces.")
-                Text("La aplicación no se conecta al juego ni necesita Internet.")
-            }
+
+        SettingsCard(stringResource(R.string.appearance)) {
+            LanguageRow(
+                label = stringResource(R.string.system),
+                selected = state.themeMode == "SYSTEM",
+            ) { viewModel.updateTheme("SYSTEM") }
+            LanguageRow(
+                label = stringResource(R.string.light),
+                selected = state.themeMode == "LIGHT",
+            ) { viewModel.updateTheme("LIGHT") }
+            LanguageRow(
+                label = stringResource(R.string.dark),
+                selected = state.themeMode == "DARK",
+            ) { viewModel.updateTheme("DARK") }
+        }
+
+        SettingsCard(stringResource(R.string.tutorial)) {
+            Button(
+                onClick = { viewModel.restartTutorial() },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.view_tutorial_again)) }
+            Button(
+                onClick = { viewModel.restartTutorial() },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.reset_tips)) }
+        }
+
+        SettingsCard(stringResource(R.string.data)) {
+            Button(
+                onClick = { confirmRestore = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.restore_presets)) }
+            Button(
+                onClick = { confirmDeleteFinished = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.delete_finished_events)) }
+            Button(
+                onClick = { confirmReset = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.reset_application)) }
+        }
+
+        SettingsCard(stringResource(R.string.about)) {
+            Text(stringResource(R.string.about_text), style = MaterialTheme.typography.bodyMedium)
+            Button(
+                onClick = {
+                    val facebookIntent = Intent(Intent.ACTION_VIEW, Uri.parse(FACEBOOK_URL))
+                    if (facebookIntent.resolveActivity(context.packageManager) == null) {
+                        Toast.makeText(context, R.string.open_facebook_unavailable, Toast.LENGTH_SHORT).show()
+                    } else {
+                        runCatching { context.startActivity(facebookIntent) }
+                            .onFailure {
+                                Toast.makeText(context, R.string.open_facebook_unavailable, Toast.LENGTH_SHORT).show()
+                            }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.open_facebook)) }
+            Text(stringResource(R.string.community_name), style = MaterialTheme.typography.bodySmall)
         }
     }
+
+    if (confirmRestore) {
+        ConfirmDialog(
+            title = R.string.restore_presets,
+            onConfirm = { viewModel.restorePresetSources(); confirmRestore = false },
+            onDismiss = { confirmRestore = false },
+        )
+    }
+    if (confirmDeleteFinished) {
+        ConfirmDialog(
+            title = R.string.delete_finished_events,
+            onConfirm = { viewModel.deleteFinishedEvents(); confirmDeleteFinished = false },
+            onDismiss = { confirmDeleteFinished = false },
+        )
+    }
+    if (confirmReset) {
+        ConfirmDialog(
+            title = R.string.reset_application,
+            onConfirm = { viewModel.resetApplication(); confirmReset = false },
+            onDismiss = { confirmReset = false },
+        )
+    }
+}
+
+@Composable
+private fun SettingsCard(title: String, content: @Composable () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Text(label, Modifier.padding(start = 8.dp))
+    }
+}
+
+@Composable
+private fun LanguageRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    RadioRow(label, selected, onClick)
+}
+
+@Composable
+private fun DaySelector(selected: DayOfWeek, onSelect: (DayOfWeek) -> Unit) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(DayOfWeek.entries.size) { index ->
+            val day = DayOfWeek.entries[index]
+            FilterChip(
+                selected = selected == day,
+                onClick = { onSelect(day) },
+                label = { Text(day.getDisplayName(TextStyle.SHORT, Locale.getDefault())) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConfirmDialog(title: Int, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(title)) },
+        text = { Text(stringResource(R.string.confirm_destructive)) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.confirm)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+private fun changeLanguage(viewModel: PlannerViewModel, language: String) {
+    viewModel.updateLanguage(language)
+    AppCompatDelegate.setApplicationLocales(
+        if (language == "system") LocaleListCompat.getEmptyLocaleList()
+        else LocaleListCompat.forLanguageTags(language),
+    )
 }
