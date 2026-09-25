@@ -134,9 +134,9 @@ fun EventsScreen(state: PlannerUiState, viewModel: PlannerViewModel) {
     if (showTemplates) {
         EventTemplateDialog(
             onDismiss = { showTemplates = false },
-            onSelect = { template ->
+            onSelect = { template, name ->
                 showTemplates = false
-                advancedDraft = template.toForm(templateName(template.id))
+                advancedDraft = template.toForm(name)
             },
         )
     }
@@ -339,7 +339,7 @@ private fun DeleteEventDialog(name: String, onConfirm: () -> Unit, onDismiss: ()
 @Composable
 private fun EventTemplateDialog(
     onDismiss: () -> Unit,
-    onSelect: (EventTemplate) -> Unit,
+    onSelect: (EventTemplate, String) -> Unit,
 ) {
     var selected by remember { mutableStateOf<EventTemplateId?>(null) }
     val templates = eventTemplates()
@@ -353,13 +353,16 @@ private fun EventTemplateDialog(
             ) {
                 Text(stringResource(R.string.event_templates_help), style = MaterialTheme.typography.bodyMedium)
                 templates.forEach { template ->
+                    // Resolved here, in a composable scope, because the click callback is not
+                    // composable and therefore cannot read resources by itself.
+                    val name = templateName(template.id)
                     TemplateButton(
-                        label = templateName(template.id),
+                        label = name,
                         hint = templateHint(template.id),
                         onClick = {
                             if (selected == null) {
                                 selected = template.id
-                                onSelect(template)
+                                onSelect(template, name)
                             }
                         },
                     )

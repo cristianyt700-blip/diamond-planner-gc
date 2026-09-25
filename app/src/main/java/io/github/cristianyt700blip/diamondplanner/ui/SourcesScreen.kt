@@ -254,7 +254,11 @@ fun SourceEditorDialog(
                     )
                 }
                 if (showsDate) {
-                    DateField(stringResource(R.string.event_date), date) { date = it }
+                    DateField(
+                        label = stringResource(R.string.event_date),
+                        date = date,
+                        onDateSelected = { selected -> date = selected },
+                    )
                     OutlinedTextField(
                         value = endDate,
                         onValueChange = { endDate = it },
