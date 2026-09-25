@@ -1,5 +1,6 @@
 package io.github.cristianyt700blip.diamondplanner.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -42,6 +43,21 @@ import java.util.Locale
 
 private const val FACEBOOK_URL =
     "https://www.facebook.com/p/El-Rinc%C3%B3n-de-Liones-7DS-Grand-CrossOrigin-61554262902920/"
+
+/**
+ * Opens the community page outside the app, letting the Facebook app handle it when
+ * installed and falling back to the default browser. No WebView and no network permission.
+ */
+private fun openFacebook(context: Context) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(FACEBOOK_URL))
+        .addCategory(Intent.CATEGORY_BROWSABLE)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, R.string.open_facebook_unavailable, Toast.LENGTH_SHORT).show()
+    }
+}
 
 @Composable
 fun SettingsScreen(state: PlannerUiState, viewModel: PlannerViewModel, context: Context) {
@@ -130,17 +146,7 @@ fun SettingsScreen(state: PlannerUiState, viewModel: PlannerViewModel, context: 
         SettingsCard(stringResource(R.string.about)) {
             Text(stringResource(R.string.about_text), style = MaterialTheme.typography.bodyMedium)
             Button(
-                onClick = {
-                    val facebookIntent = Intent(Intent.ACTION_VIEW, Uri.parse(FACEBOOK_URL))
-                    if (facebookIntent.resolveActivity(context.packageManager) == null) {
-                        Toast.makeText(context, R.string.open_facebook_unavailable, Toast.LENGTH_SHORT).show()
-                    } else {
-                        runCatching { context.startActivity(facebookIntent) }
-                            .onFailure {
-                                Toast.makeText(context, R.string.open_facebook_unavailable, Toast.LENGTH_SHORT).show()
-                            }
-                    }
-                },
+                onClick = { openFacebook(context) },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.open_facebook)) }
             Text(stringResource(R.string.community_name), style = MaterialTheme.typography.bodySmall)

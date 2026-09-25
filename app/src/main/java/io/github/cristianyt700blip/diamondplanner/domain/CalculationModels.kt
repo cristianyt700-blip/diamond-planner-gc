@@ -32,7 +32,7 @@ data class LoginCycleSource(override val id: String, override val name: String =
 data class LoginRewardSource(
     override val id: String,
     override val name: String = "",
-    override val amount: Long = 20L,
+    override val amount: Long = LOGIN_REWARD_CYCLE_TOTAL,
     val startDate: LocalDate,
     val endDate: LocalDate? = null,
     val repeats: Boolean = true,
@@ -120,11 +120,37 @@ data class CalculationInput(
 enum class SourceType { DAILY_MISSION, WEEKLY_MISSION, KNIGHTHOOD_LOGIN, WEEKLY_PVP, LOGIN_REWARD, LOGIN_CYCLE, SPECIAL_LOGIN, EVENT, ADVANCED_EVENT, CUSTOM_DAILY, CUSTOM_WEEKLY, CUSTOM_ONE_TIME }
 data class BreakdownLine(val sourceId: String, val name: String, val type: SourceType, val enabled: Boolean, val included: Boolean, val occurrences: Long, val amountPerOccurrence: Long, val total: Long, val eventDate: LocalDate? = null, val loginCycleStartDate: LocalDate? = null, val loginCycleDurationDays: Int? = null, val category: EventCategory = EventCategory.OTHER, val nextRewardDates: List<LocalDateTime> = emptyList())
 data class UpcomingReward(val sourceId: String, val name: String, val amount: Long, val dateTime: LocalDateTime, val category: EventCategory, val icon: SourceIcon)
-data class Projection(val currentDiamonds: Long, val startDate: LocalDate, val targetDate: LocalDate, val effectiveEndDate: LocalDate?, val includeStartDate: Boolean, val effectiveDays: Long, val weeklyCalculationMode: WeeklyCalculationMode, val breakdown: List<BreakdownLine>, val additionalDiamonds: Long, val projectedDiamonds: Long, val targetDiamonds: Long?, val remainingDiamonds: Long, val excessDiamonds: Long, val progressPercent: BigDecimal?, val targetReached: Boolean?, val averagePerDay: BigDecimal? = null, val daysRemaining: Long = 0L, val categoryTotals: Map<EventCategory, Long> = emptyMap(), val upcomingRewards: List<UpcomingReward> = emptyList())
+data class Projection(val currentDiamonds: Long, val startDate: LocalDate, val targetDate: LocalDate, val effectiveEndDate: LocalDate?, val includeStartDate: Boolean, val effectiveDays: Long, val weeklyCalculationMode: WeeklyCalculationMode, val breakdown: List<BreakdownLine>, val additionalDiamonds: Long, val projectedDiamonds: Long, val targetDiamonds: Long?, val remainingDiamonds: Long, val excessDiamonds: Long, val progressPercent: BigDecimal?, val targetReached: Boolean?, val averagePerDay: BigDecimal? = null, val daysRemaining: Long = 0L, val categoryTotals: Map<EventCategory, Long> = emptyMap(), val upcomingRewards: List<UpcomingReward> = emptyList(), val estimatedDaysToTarget: Long? = null)
 enum class CalculationErrorCode { INVALID_DATE_RANGE, NEGATIVE_CURRENT_DIAMONDS, NEGATIVE_TARGET_DIAMONDS, NEGATIVE_AMOUNT, DUPLICATE_SOURCE_ID, INVALID_SOURCE_ID, INVALID_LOGIN_CYCLE, INVALID_EVENT, OVERFLOW, INVALID_INPUT }
 data class CalculationError(val code: CalculationErrorCode, val message: String = "", val sourceId: String? = null)
 sealed interface CalculationResult { data class Success(val projection: Projection) : CalculationResult; data class Failure(val error: CalculationError) : CalculationResult }
 
-fun defaultLoginRewards(): List<RewardRule> = listOf(RewardRule("login_day_2", 5L, 2), RewardRule("login_day_5", 5L, 5), RewardRule("login_day_8", 5L, 8), RewardRule("login_day_11", 5L, 11))
+fun defaultLoginRewards(): List<RewardRule> = listOf(RewardRule("login_day_2", 5L, 2), RewardRule("login_day_6", 5L, 6), RewardRule("login_day_9", 5L, 9), RewardRule("login_day_13", 5L, 13))
+
+/** Days of the cycle that grant a reward in the default configuration. */
+val LOGIN_REWARD_DAYS: List<Int> = listOf(2, 6, 9, 13)
+
+/** Total diamonds granted by a full default cycle. */
+const val LOGIN_REWARD_CYCLE_TOTAL: Long = 20L
+
+/** Reward configuration shipped before the cycle was corrected to days 2, 6, 9 and 13. */
+private val LEGACY_LOGIN_REWARDS: List<RewardRule> =
+    listOf(RewardRule("login_day_2", 5L, 2), RewardRule("login_day_5", 5L, 5), RewardRule("login_day_8", 5L, 8), RewardRule("login_day_11", 5L, 11))
+
+/** True when the stored rewards are exactly the outdated preset, i.e. never customized. */
+fun isLegacyDefaultLoginRewards(rewards: List<RewardRule>): Boolean =
+    rewards.size == LEGACY_LOGIN_REWARDS.size &&
+        rewards.zip(LEGACY_LOGIN_REWARDS).all { (stored, legacy) ->
+            stored.amount == legacy.amount && stored.dayOfCycle == legacy.dayOfCycle && stored.date == legacy.date
+        }
+
+/**
+ * Moves persisted data that still uses the outdated 2/5/8/11 preset to 2/6/9/13.
+ * Rewards customized by the user (any amount, day or date change) are returned untouched.
+ */
+fun migrateLoginRewards(rewards: List<RewardRule>): List<RewardRule> =
+    if (isLegacyDefaultLoginRewards(rewards)) defaultLoginRewards() else rewards
+
+
 fun DiamondSource.category(): EventCategory = when (this) { is OneTimeEventSource -> category; is AdvancedEventSource -> category; is WeeklyPvpSource -> EventCategory.CHAOS_PVP; is LoginRewardSource, is SpecialLoginSource, is LoginCycleSource -> EventCategory.LOGIN_EVENT; is CustomDailySource, is CustomWeeklySource, is CustomOneTimeSource -> EventCategory.CUSTOM; else -> EventCategory.OTHER }
 fun DiamondSource.icon(): SourceIcon = when (this) { is DailyMissionSource -> SourceIcon.DAILY; is WeeklyMissionSource -> SourceIcon.WEEKLY; is KnighthoodLoginSource -> SourceIcon.SHIELD; is WeeklyPvpSource -> SourceIcon.TROPHY; is LoginRewardSource -> SourceIcon.LOGIN; is SpecialLoginSource -> SourceIcon.SPECIAL; is OneTimeEventSource -> icon; is AdvancedEventSource -> icon; is CustomDailySource, is CustomWeeklySource, is CustomOneTimeSource -> SourceIcon.CUSTOM; is LoginCycleSource -> SourceIcon.LOGIN }

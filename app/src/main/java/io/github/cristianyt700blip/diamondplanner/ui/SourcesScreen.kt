@@ -307,10 +307,10 @@ private fun LoginRewardFields(
 ) {
     var cycleDuration by remember(source.id) { mutableStateOf(source.cycleDurationDays.toString()) }
     var repeats by remember(source.id) { mutableStateOf(source.repeats) }
-    var reward2 by remember(source.id) { mutableStateOf(source.rewards.getOrNull(0)?.amount?.toString().orEmpty()) }
-    var reward5 by remember(source.id) { mutableStateOf(source.rewards.getOrNull(1)?.amount?.toString().orEmpty()) }
-    var reward8 by remember(source.id) { mutableStateOf(source.rewards.getOrNull(2)?.amount?.toString().orEmpty()) }
-    var reward11 by remember(source.id) { mutableStateOf(source.rewards.getOrNull(3)?.amount?.toString().orEmpty()) }
+    var reward2 by remember(source.id) { mutableStateOf(source.rewardAmountForDay(2).toString()) }
+    var reward6 by remember(source.id) { mutableStateOf(source.rewardAmountForDay(6).toString()) }
+    var reward9 by remember(source.id) { mutableStateOf(source.rewardAmountForDay(9).toString()) }
+    var reward13 by remember(source.id) { mutableStateOf(source.rewardAmountForDay(13).toString()) }
 
     fun update(
         cycle: String = cycleDuration,
@@ -344,29 +344,33 @@ private fun LoginRewardFields(
         }
         RewardAmountField(stringResource(R.string.reward_day_2), reward2) {
             reward2 = it
-            update(rewards = buildRewards(reward2, reward5, reward8, reward11))
+            update(rewards = buildRewards(reward2, reward6, reward9, reward13))
         }
-        RewardAmountField(stringResource(R.string.reward_day_5), reward5) {
-            reward5 = it
-            update(rewards = buildRewards(reward2, reward5, reward8, reward11))
+        RewardAmountField(stringResource(R.string.reward_day_6), reward6) {
+            reward6 = it
+            update(rewards = buildRewards(reward2, reward6, reward9, reward13))
         }
-        RewardAmountField(stringResource(R.string.reward_day_8), reward8) {
-            reward8 = it
-            update(rewards = buildRewards(reward2, reward5, reward8, reward11))
+        RewardAmountField(stringResource(R.string.reward_day_9), reward9) {
+            reward9 = it
+            update(rewards = buildRewards(reward2, reward6, reward9, reward13))
         }
-        RewardAmountField(stringResource(R.string.reward_day_11), reward11) {
-            reward11 = it
-            update(rewards = buildRewards(reward2, reward5, reward8, reward11))
+        RewardAmountField(stringResource(R.string.reward_day_13), reward13) {
+            reward13 = it
+            update(rewards = buildRewards(reward2, reward6, reward9, reward13))
         }
     }
 }
 
-private fun buildRewards(day2: String, day5: String, day8: String, day11: String): List<RewardRule> =
+/** Reads the stored amount for a cycle day, keeping customized cycles intact. */
+private fun LoginRewardSource.rewardAmountForDay(day: Int): Long =
+    rewards.firstOrNull { it.dayOfCycle == day && it.date == null }?.amount ?: 0L
+
+private fun buildRewards(day2: String, day6: String, day9: String, day13: String): List<RewardRule> =
     listOf(
         RewardRule("login_day_2", day2.toLongOrNull() ?: 0L, 2),
-        RewardRule("login_day_5", day5.toLongOrNull() ?: 0L, 5),
-        RewardRule("login_day_8", day8.toLongOrNull() ?: 0L, 8),
-        RewardRule("login_day_11", day11.toLongOrNull() ?: 0L, 11),
+        RewardRule("login_day_6", day6.toLongOrNull() ?: 0L, 6),
+        RewardRule("login_day_9", day9.toLongOrNull() ?: 0L, 9),
+        RewardRule("login_day_13", day13.toLongOrNull() ?: 0L, 13),
     )
 
 @Composable
@@ -403,15 +407,7 @@ private fun updateSource(
 }
 
 @Composable
-private fun sourceLabel(source: DiamondSource): String = when (source.id) {
-    "daily_missions", "daily-missions" -> stringResource(R.string.daily_missions)
-    "weekly_missions", "weekly-missions" -> stringResource(R.string.weekly_missions)
-    "knighthood_login" -> stringResource(R.string.knighthood_login)
-    "standard_login_reward" -> stringResource(R.string.standard_login_reward)
-    "special_login" -> stringResource(R.string.special_login)
-    "weekly_pvp", "weekly-pvp" -> stringResource(R.string.weekly_pvp)
-    else -> source.name.ifBlank { stringResource(R.string.custom_source) }
-}
+private fun sourceLabel(source: DiamondSource): String = localizedSourceName(source)
 
 @Composable
 private fun sourceDescription(source: DiamondSource): String = when (source) {

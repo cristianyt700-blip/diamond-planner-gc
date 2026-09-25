@@ -74,6 +74,7 @@ object DiamondCalculationEngine {
         val excess = target?.let { (projected - it).coerceAtLeast(0L) } ?: 0L
         val upcoming = allOccurrences.asSequence()
             .filter { (_, occurrence) -> !occurrence.dateTime.isBefore(LocalDateTime.now(zone)) }
+            .filter { (_, occurrence) -> !occurrence.dateTime.toLocalDate().isAfter(lastDate) }
             .sortedBy { (_, occurrence) -> occurrence.dateTime }
             .take(20)
             .map { (source, occurrence) ->
@@ -86,6 +87,7 @@ object DiamondCalculationEngine {
             BigDecimal.valueOf(additionalDiamonds).divide(BigDecimal.valueOf(effectiveDays), 2, RoundingMode.HALF_UP)
         } else BigDecimal.ZERO.setScale(2)
         val daysRemaining = ChronoUnit.DAYS.between(LocalDate.now(zone), input.targetDate).coerceAtLeast(0L)
+        val estimatedDaysToTarget = estimateDaysToTarget(remaining, average)
         return CalculationResult.Success(Projection(
             currentDiamonds = input.currentDiamonds,
             startDate = input.startDate,
@@ -106,7 +108,20 @@ object DiamondCalculationEngine {
             daysRemaining = daysRemaining,
             categoryTotals = categoryTotals,
             upcomingRewards = upcoming,
+            estimatedDaysToTarget = estimatedDaysToTarget,
         ))
+    }
+
+    /**
+     * Estimated days needed to cover the missing diamonds using the average obtained in the
+     * selected period. This is deliberately independent from the period length and from
+     * [daysRemaining]; it returns null when there is nothing to estimate.
+     */
+    private fun estimateDaysToTarget(remaining: Long, averagePerDay: BigDecimal): Long? {
+        if (remaining <= 0L) return null
+        if (averagePerDay.signum() <= 0) return null
+        val needed = BigDecimal.valueOf(remaining).divide(averagePerDay, 0, RoundingMode.CEILING)
+        return needed.toLong().coerceAtLeast(1L)
     }
 
     private fun validate(input: CalculationInput): CalculationError? {

@@ -1,3 +1,9 @@
 <resources>
-    <style name="Theme.DiamondPlannerGC" parent="android:style/Theme.Material.NoActionBar" />
+    <!--
+        Must stay an AppCompat descendant in every configuration.
+        AppCompatActivity throws IllegalStateException when the resolved theme is not
+        AppCompat based, so the night variant must not fall back to platform themes.
+        Dark/light appearance is applied by DiamondPlannerTheme (Compose), not by this theme.
+    -->
+    <style name="Theme.DiamondPlannerGC" parent="Theme.AppCompat.Light.NoActionBar" />
 </resources>

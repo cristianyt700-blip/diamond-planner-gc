@@ -1,3 +1,9 @@
 <resources>
+    <!--
+        Single AppCompat-compatible definition shared by every configuration qualifier.
+        The dark/light appearance is decided by DiamondPlannerTheme (Compose) from the
+        user setting in Settings, so this theme must stay light and AppCompat based in
+        values, values-night and any other variant.
+    -->
     <style name="Theme.DiamondPlannerGC" parent="Theme.AppCompat.Light.NoActionBar" />
 </resources>

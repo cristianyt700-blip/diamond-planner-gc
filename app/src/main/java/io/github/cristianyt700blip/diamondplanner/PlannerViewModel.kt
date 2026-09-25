@@ -22,6 +22,7 @@ import io.github.cristianyt700blip.diamondplanner.domain.CustomDailySource
 import io.github.cristianyt700blip.diamondplanner.domain.CustomWeeklySource
 import io.github.cristianyt700blip.diamondplanner.domain.CustomOneTimeSource
 import io.github.cristianyt700blip.diamondplanner.domain.AdvancedEventSource
+import io.github.cristianyt700blip.diamondplanner.domain.defaultLoginRewards
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -203,7 +204,7 @@ private fun mergePresets(current: List<DiamondSource>, start: LocalDate): List<D
         io.github.cristianyt700blip.diamondplanner.domain.DailyMissionSource("daily_missions", amount = 4L),
         WeeklyMissionSource("weekly_missions", amount = 4L),
         KnighthoodLoginSource("knighthood_login", amount = 1L),
-        LoginRewardSource("standard_login_reward", startDate = start, enabled = false),
+        LoginRewardSource("standard_login_reward", startDate = start, rewards = defaultLoginRewards(), enabled = false),
         SpecialLoginSource("special_login", startDate = start),
         WeeklyPvpSource("weekly_pvp", enabled = false),
     )

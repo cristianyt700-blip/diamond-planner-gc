@@ -11,6 +11,7 @@ import io.github.cristianyt700blip.diamondplanner.domain.EventCategory
 import io.github.cristianyt700blip.diamondplanner.domain.KnighthoodLoginSource
 import io.github.cristianyt700blip.diamondplanner.domain.LoginCycleSource
 import io.github.cristianyt700blip.diamondplanner.domain.LoginRewardSource
+import io.github.cristianyt700blip.diamondplanner.domain.migrateLoginRewards
 import io.github.cristianyt700blip.diamondplanner.domain.OneTimeEventSource
 import io.github.cristianyt700blip.diamondplanner.domain.Projection
 import io.github.cristianyt700blip.diamondplanner.domain.RecurrenceType
@@ -111,6 +112,7 @@ data class StoredProjection(
     val daysRemaining: Long = 0L,
     val categoryTotals: Map<String, Long> = emptyMap(),
     val upcomingRewards: List<StoredUpcomingReward> = emptyList(),
+    val estimatedDaysToTarget: Long? = null,
 )
 
 @Serializable
@@ -179,7 +181,7 @@ internal fun StoredSource.toDomain(fallbackStart: LocalDate = LocalDate.now()): 
         "weekly_mission" -> WeeklyMissionSource(id, name, amount, enabled)
         "knighthood_login" -> KnighthoodLoginSource(id, name, amount, enabled)
         "weekly_pvp" -> WeeklyPvpSource(id, name, amount, enabled)
-        "login_reward" -> LoginRewardSource(id, name, amount, date ?: fallbackStart, endDate, repeats ?: true, cycleDurationDays ?: 14, rules, enabled)
+        "login_reward" -> LoginRewardSource(id, name, amount, date ?: fallbackStart, endDate, repeats ?: true, cycleDurationDays ?: 14, migrateLoginRewards(rules), enabled)
         "login_cycle" -> LoginCycleSource(id, name, amount, cycleStartOffsetDays ?: 0, cycleDurationDays ?: 7, enabled)
         "special_login" -> SpecialLoginSource(id, name, amount, date ?: fallbackStart, endDate, recurrence, everyNDays ?: 1, time, weekdays, exactDates, rules, enabled, includeInCalculation)
         "event" -> OneTimeEventSource(id, name, date ?: return null, amount, enabled, endDate, parseCategory(category), note, includeInCalculation, parseIcon(icon))
@@ -226,7 +228,7 @@ internal fun Projection.toStored(): StoredProjection {
         (mode as? WeeklyCalculationMode.ResetDay)?.dayOfWeek?.name ?: "MONDAY", breakdown.map { it.toStored() },
         additionalDiamonds, projectedDiamonds, targetDiamonds, remainingDiamonds, excessDiamonds,
         progressPercent?.toPlainString(), targetReached, averagePerDay?.toPlainString(), daysRemaining,
-        categoryTotals.mapKeys { it.key.name }, upcomingRewards.map { it.toStored() },
+        categoryTotals.mapKeys { it.key.name }, upcomingRewards.map { it.toStored() }, estimatedDaysToTarget,
     )
 }
 
@@ -240,7 +242,7 @@ internal fun StoredProjection.toDomain(): Projection? {
         targetDiamonds, remainingDiamonds, excessDiamonds, progressPercent?.let { BigDecimal(it) }, targetReached,
         averagePerDay?.let { BigDecimal(it) }, daysRemaining,
         categoryTotals.mapNotNull { (key, value) -> runCatching { EventCategory.valueOf(key) to value }.getOrNull() }.toMap(),
-        upcomingRewards.mapNotNull { it.toDomain() },
+        upcomingRewards.mapNotNull { it.toDomain() }, estimatedDaysToTarget,
     )
 }
 

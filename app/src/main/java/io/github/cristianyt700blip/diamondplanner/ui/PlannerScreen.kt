@@ -155,7 +155,11 @@ private fun ResultCard(projection: Projection, stale: Boolean) {
                         stringResource(R.string.remaining_amount, formatNumber(projection.remainingDiamonds))
                     },
                 )
+                projection.estimatedDaysToTarget?.let { estimated ->
+                    Text(stringResource(R.string.estimated_days_to_target, estimated))
+                }
             }
+            Text(stringResource(R.string.period_days, projection.effectiveDays), style = MaterialTheme.typography.bodyMedium)
             Text(stringResource(R.string.days_remaining, projection.daysRemaining), style = MaterialTheme.typography.bodyMedium)
         }
     }
@@ -172,8 +176,14 @@ private fun UpcomingCard(state: PlannerUiState) {
             } else {
                 rewards.take(8).forEach { reward ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(reward.name.ifBlank { stringResource(R.string.event) })
-                        Text(stringResource(R.string.reward_amount_date, formatNumber(reward.amount), formatDateTime(reward.dateTime)))
+                        Text(localizedSourceName(reward.sourceId, reward.name))
+                        Text(
+                            stringResource(
+                                R.string.reward_amount_date,
+                                stringResource(R.string.diamonds_amount, formatNumber(reward.amount)),
+                                formatDateTime(reward.dateTime),
+                            ),
+                        )
                     }
                 }
             }
@@ -188,8 +198,14 @@ private fun BreakdownCard(state: PlannerUiState) {
             Text(stringResource(R.string.breakdown), style = MaterialTheme.typography.titleLarge)
             state.lastProjection?.breakdown.orEmpty().forEach { line ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(line.name.ifBlank { stringResource(R.string.source) })
-                    Text(stringResource(R.string.occurrences_total, line.occurrences, formatNumber(line.total)))
+                    Text(localizedSourceName(line.sourceId, line.name))
+                    Text(
+                        stringResource(
+                            R.string.occurrences_total,
+                            line.occurrences,
+                            stringResource(R.string.diamonds_amount, formatNumber(line.total)),
+                        ),
+                    )
                 }
             }
         }
