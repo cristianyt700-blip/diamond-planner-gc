@@ -1,22 +1,29 @@
 package io.github.cristianyt700blip.diamondplanner.data
 
+import io.github.cristianyt700blip.diamondplanner.domain.AdvancedEventSource
 import io.github.cristianyt700blip.diamondplanner.domain.CalculationInput
 import io.github.cristianyt700blip.diamondplanner.domain.CustomDailySource
 import io.github.cristianyt700blip.diamondplanner.domain.CustomOneTimeSource
 import io.github.cristianyt700blip.diamondplanner.domain.CustomWeeklySource
 import io.github.cristianyt700blip.diamondplanner.domain.DailyMissionSource
 import io.github.cristianyt700blip.diamondplanner.domain.DiamondCalculationEngine
+import io.github.cristianyt700blip.diamondplanner.domain.EventCategory
 import io.github.cristianyt700blip.diamondplanner.domain.LOGIN_REWARD_CYCLE_TOTAL
 import io.github.cristianyt700blip.diamondplanner.domain.LoginCycleSource
 import io.github.cristianyt700blip.diamondplanner.domain.LoginRewardSource
 import io.github.cristianyt700blip.diamondplanner.domain.OneTimeEventSource
+import io.github.cristianyt700blip.diamondplanner.domain.RecurrenceType
 import io.github.cristianyt700blip.diamondplanner.domain.RewardRule
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyCalculationMode
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyMissionSource
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyPvpSource
 import io.github.cristianyt700blip.diamondplanner.domain.defaultLoginRewards
+import io.github.cristianyt700blip.diamondplanner.domain.eventTemplates
+import io.github.cristianyt700blip.diamondplanner.domain.toForm
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -122,6 +129,61 @@ class PlannerStorageModelsTest {
 
         assertEquals(custom.map { RewardRule(it.id, it.amount, it.dayOfCycle) }, source.rewards)
         assertEquals(22L, source.totalConfiguredAmount())
+    }
+
+    @Test
+    fun storedEventsKeepTheirIdentifierAndDataThroughAFormRoundTrip() {
+        val simple = OneTimeEventSource(
+            id = "event-1",
+            name = "Defensa de Liones",
+            date = start.plusDays(2),
+            amount = 45L,
+            endDate = start.plusDays(5),
+            category = EventCategory.OTHER,
+        )
+        val advanced = AdvancedEventSource(
+            id = "advanced-1",
+            name = "Arena de Héroes",
+            category = EventCategory.HERO_ARENA,
+            amount = 20L,
+            startDateTime = LocalDateTime.of(start.plusDays(1), LocalTime.MIDNIGHT),
+            endDateTime = LocalDateTime.of(start.plusDays(8), LocalTime.MAX),
+            recurrence = RecurrenceType.WEEKLY,
+        )
+
+        listOf(simple, advanced).forEach { source ->
+            val restored = source.toStored().toDomain(start)
+            val form = if (restored is OneTimeEventSource) restored.toForm() else (restored as AdvancedEventSource).toForm()
+            val saved = form.toSource(source.id)
+
+            assertEquals(source.id, saved!!.id)
+            assertEquals(source.name, saved.name)
+            assertEquals(source.amount, saved.amount)
+            assertEquals(source, saved)
+        }
+    }
+
+    @Test
+    fun templatesDoNotModifyOrRemoveExistingCustomEvents() {
+        val custom = listOf(
+            OneTimeEventSource("event-1", "Defensa de Liones", start.plusDays(2), 45L),
+            AdvancedEventSource(
+                id = "advanced-1",
+                name = "PvP Caos",
+                amount = 10L,
+                startDateTime = LocalDateTime.of(start, LocalTime.MIDNIGHT),
+            ),
+        )
+        val stored = custom.map { it.toStored() }
+
+        // Building a template form must not touch the persisted list of events.
+        eventTemplates().forEach { it.toForm("Nombre") }
+
+        val reloaded = migrateStoredSources(stored, start)
+
+        assertEquals(2, reloaded.count { it is OneTimeEventSource || it is AdvancedEventSource })
+        assertEquals(listOf("event-1", "advanced-1"), reloaded.map { it.id })
+        assertEquals(custom, reloaded.take(2))
     }
 
     @Test

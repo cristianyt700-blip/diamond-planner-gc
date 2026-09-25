@@ -5,13 +5,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
@@ -21,6 +23,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -30,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -37,18 +41,22 @@ import androidx.compose.ui.unit.dp
 import io.github.cristianyt700blip.diamondplanner.PlannerUiState
 import io.github.cristianyt700blip.diamondplanner.PlannerViewModel
 import io.github.cristianyt700blip.diamondplanner.R
+import io.github.cristianyt700blip.diamondplanner.domain.AdvancedEventForm
 import io.github.cristianyt700blip.diamondplanner.domain.AdvancedEventSource
 import io.github.cristianyt700blip.diamondplanner.domain.EventCategory
+import io.github.cristianyt700blip.diamondplanner.domain.EventFormError
 import io.github.cristianyt700blip.diamondplanner.domain.EventStatus
+import io.github.cristianyt700blip.diamondplanner.domain.EventTemplate
+import io.github.cristianyt700blip.diamondplanner.domain.EventTemplateId
 import io.github.cristianyt700blip.diamondplanner.domain.OneTimeEventSource
 import io.github.cristianyt700blip.diamondplanner.domain.RecurrenceType
-import io.github.cristianyt700blip.diamondplanner.domain.RewardRule
-import io.github.cristianyt700blip.diamondplanner.domain.SourceIcon
+import io.github.cristianyt700blip.diamondplanner.domain.SimpleEventForm
+import io.github.cristianyt700blip.diamondplanner.domain.availableRecurrences
+import io.github.cristianyt700blip.diamondplanner.domain.eventTemplates
+import io.github.cristianyt700blip.diamondplanner.domain.rewardInputFilter
+import io.github.cristianyt700blip.diamondplanner.domain.toForm
 import java.time.DayOfWeek as JavaDayOfWeek
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
 import java.util.UUID
@@ -56,8 +64,9 @@ import java.util.UUID
 @Composable
 fun EventsScreen(state: PlannerUiState, viewModel: PlannerViewModel) {
     var showSimple by remember { mutableStateOf(false) }
-    var showAdvanced by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
+    // A template only pre-fills the advanced form; it never stores an event on its own.
+    var advancedDraft by remember { mutableStateOf<AdvancedEventForm?>(null) }
     var editingSimple by remember { mutableStateOf<OneTimeEventSource?>(null) }
     var editingAdvanced by remember { mutableStateOf<AdvancedEventSource?>(null) }
     var deleting by remember { mutableStateOf<OneTimeEventSource?>(null) }
@@ -75,22 +84,16 @@ fun EventsScreen(state: PlannerUiState, viewModel: PlannerViewModel) {
             Text(stringResource(R.string.events_extra_help))
         }
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = { showSimple = true },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Default.Add, stringResource(R.string.event_simple))
-                    Text(stringResource(R.string.event_simple))
-                }
-                Button(
-                    onClick = { showAdvanced = true },
-                    modifier = Modifier.weight(1f),
-                ) { Text(stringResource(R.string.create_advanced_event)) }
-            }
+            OutlinedEventButton(
+                label = stringResource(R.string.event_simple),
+                onClick = { showSimple = true },
+            )
+        }
+        item {
+            OutlinedEventButton(
+                label = stringResource(R.string.create_advanced_event),
+                onClick = { advancedDraft = AdvancedEventForm() },
+            )
         }
         item {
             OutlinedEventButton(
@@ -120,7 +123,6 @@ fun EventsScreen(state: PlannerUiState, viewModel: PlannerViewModel) {
 
     if (showSimple) {
         SimpleEventDialog(
-            startDate = state.startDate,
             onDismiss = { showSimple = false },
             onSave = { source ->
                 viewModel.addSource(source)
@@ -129,39 +131,30 @@ fun EventsScreen(state: PlannerUiState, viewModel: PlannerViewModel) {
             },
         )
     }
-    if (showAdvanced) {
-        AdvancedEventDialog(
-            startDate = state.startDate,
-            onDismiss = { showAdvanced = false },
-            onSave = { source ->
-                viewModel.addSource(source)
-                viewModel.saveConfiguration()
-                showAdvanced = false
-            },
-        )
-    }
     if (showTemplates) {
         EventTemplateDialog(
             onDismiss = { showTemplates = false },
-            onSelect = { category, name ->
-                viewModel.addSource(
-                    OneTimeEventSource(
-                        id = UUID.randomUUID().toString(),
-                        name = name,
-                        date = state.startDate,
-                        amount = 0L,
-                        category = category,
-                    ),
-                )
-                viewModel.saveConfiguration()
+            onSelect = { template ->
                 showTemplates = false
+                advancedDraft = template.toForm(templateName(template.id))
+            },
+        )
+    }
+    advancedDraft?.let { draft ->
+        AdvancedEventDialog(
+            initial = draft,
+            onDismiss = { advancedDraft = null },
+            onSave = { source ->
+                viewModel.addSource(source)
+                viewModel.saveConfiguration()
+                advancedDraft = null
             },
         )
     }
     editingSimple?.let { event ->
         SimpleEventDialog(
-            existing = event,
-            startDate = state.startDate,
+            initial = event.toForm(),
+            editingId = event.id,
             onDismiss = { editingSimple = null },
             onSave = { updated ->
                 viewModel.updateSource(updated)
@@ -172,8 +165,8 @@ fun EventsScreen(state: PlannerUiState, viewModel: PlannerViewModel) {
     }
     editingAdvanced?.let { event ->
         AdvancedEventDialog(
-            existing = event,
-            startDate = state.startDate,
+            initial = event.toForm(),
+            editingId = event.id,
             onDismiss = { editingAdvanced = null },
             onSave = { updated ->
                 viewModel.updateSource(updated)
@@ -206,12 +199,53 @@ fun EventsScreen(state: PlannerUiState, viewModel: PlannerViewModel) {
     }
 }
 
+/** Full width action with a comfortable touch target, one control per row on narrow screens. */
 @Composable
 private fun OutlinedEventButton(label: String, onClick: () -> Unit) {
-    androidx.compose.material3.OutlinedButton(
+    OutlinedButton(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
     ) { Text(label) }
+}
+
+/** Label plus switch on a single row, kept wide enough to be easy to tap. */
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+/** Inline error message shown right under the field that caused it. */
+@Composable
+private fun FormErrorText(error: EventFormError?) {
+    if (error != null) {
+        Text(stringResource(errorMessageRes(error)), color = MaterialTheme.colorScheme.error)
+    }
+}
+
+@Composable
+private fun errorText(error: EventFormError?): String? =
+    if (error != null) stringResource(errorMessageRes(error)) else null
+
+private fun errorMessageRes(error: EventFormError): Int = when (error) {
+    EventFormError.NAME_REQUIRED -> R.string.name_required
+    EventFormError.REWARD_REQUIRED -> R.string.reward_required
+    EventFormError.REWARD_NOT_A_NUMBER -> R.string.reward_not_a_number
+    EventFormError.REWARD_ZERO -> R.string.reward_zero
+    EventFormError.REWARD_NEGATIVE -> R.string.reward_negative
+    EventFormError.DELIVERY_DATE_REQUIRED -> R.string.delivery_date_required
+    EventFormError.START_DATE_REQUIRED -> R.string.start_date_required
+    EventFormError.END_DATE_REQUIRED -> R.string.end_date_required
+    EventFormError.END_BEFORE_START -> R.string.end_before_start
+    EventFormError.RESET_DAY_REQUIRED -> R.string.reset_day_required
+    EventFormError.TIME_REQUIRED -> R.string.time_required
+    EventFormError.WEEKDAYS_REQUIRED -> R.string.weekdays_required
+    EventFormError.EXACT_DATES_REQUIRED -> R.string.exact_dates_required
 }
 
 @Composable
@@ -298,28 +332,43 @@ private fun DeleteEventDialog(name: String, onConfirm: () -> Unit, onDismiss: ()
     )
 }
 
+/**
+ * Template picker. Choosing a template only pre-fills the advanced form: the reward and the dates
+ * are always confirmed by the player, and a single press can never create two events.
+ */
 @Composable
 private fun EventTemplateDialog(
     onDismiss: () -> Unit,
-    onSelect: (EventCategory, String) -> Unit,
+    onSelect: (EventTemplate) -> Unit,
 ) {
-    val heroArenaLabel = stringResource(R.string.template_hero_arena)
-    val finalBossLabel = stringResource(R.string.template_final_boss)
-    val chaosPvpLabel = stringResource(R.string.template_chaos_pvp)
+    var selected by remember { mutableStateOf<EventTemplateId?>(null) }
+    val templates = eventTemplates()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.event_templates)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TemplateButton(heroArenaLabel) {
-                    onSelect(EventCategory.HERO_ARENA, heroArenaLabel)
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(stringResource(R.string.event_templates_help), style = MaterialTheme.typography.bodyMedium)
+                templates.forEach { template ->
+                    TemplateButton(
+                        label = templateName(template.id),
+                        hint = templateHint(template.id),
+                        onClick = {
+                            if (selected == null) {
+                                selected = template.id
+                                onSelect(template)
+                            }
+                        },
+                    )
                 }
-                TemplateButton(finalBossLabel) {
-                    onSelect(EventCategory.FINAL_BOSS, finalBossLabel)
-                }
-                TemplateButton(chaosPvpLabel) {
-                    onSelect(EventCategory.CHAOS_PVP, chaosPvpLabel)
-                }
+                Text(
+                    stringResource(R.string.template_warning),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         },
         confirmButton = {},
@@ -328,324 +377,326 @@ private fun EventTemplateDialog(
 }
 
 @Composable
-private fun TemplateButton(label: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick) { Text(label) }
+private fun TemplateButton(label: String, hint: String, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, style = MaterialTheme.typography.titleSmall)
+            Text(hint, style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }
 
 @Composable
-private fun SimpleEventDialog(
-    startDate: LocalDate,
-    onDismiss: () -> Unit,
-    onSave: (OneTimeEventSource) -> Unit,
-) = SimpleEventDialog(null, startDate, onDismiss, onSave)
+private fun templateName(id: EventTemplateId): String = stringResource(
+    when (id) {
+        EventTemplateId.LION_DEFENSE -> R.string.template_lion_defense
+        EventTemplateId.CHAOS_PVP -> R.string.template_chaos_pvp
+        EventTemplateId.HERO_ARENA -> R.string.template_hero_arena
+        EventTemplateId.FINAL_BOSS -> R.string.template_final_boss
+        EventTemplateId.UNDERGROUND_LABYRINTH -> R.string.template_underground_labyrinth
+    },
+)
 
 @Composable
+private fun templateHint(id: EventTemplateId): String = stringResource(
+    when (id) {
+        EventTemplateId.HERO_ARENA -> R.string.template_hero_arena_hint
+        EventTemplateId.FINAL_BOSS -> R.string.template_final_boss_hint
+        EventTemplateId.CHAOS_PVP -> R.string.template_chaos_pvp_hint
+        EventTemplateId.LION_DEFENSE, EventTemplateId.UNDERGROUND_LABYRINTH -> R.string.template_no_defaults_hint
+    },
+)
+
+/**
+ * "Recompensa única": a single reward delivered on a single day.
+ *
+ * [editingId] is the stored identifier, so saving an edited event updates it in place instead of
+ * creating a copy. The dialog stays open while the form has errors.
+ */
+@Composable
 private fun SimpleEventDialog(
-    existing: OneTimeEventSource?,
-    startDate: LocalDate,
     onDismiss: () -> Unit,
     onSave: (OneTimeEventSource) -> Unit,
+    initial: SimpleEventForm = SimpleEventForm(),
+    editingId: String? = null,
 ) {
-    var name by remember(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
-    var amount by remember(existing?.id) { mutableStateOf((existing?.amount ?: 0L).toString()) }
-    var date by remember(existing?.id) { mutableStateOf(existing?.date ?: startDate) }
-    var endDate by remember(existing?.id) { mutableStateOf(existing?.endDate?.toString().orEmpty()) }
-    var category by remember(existing?.id) { mutableStateOf(existing?.category ?: EventCategory.OTHER) }
-    var note by remember(existing?.id) { mutableStateOf(existing?.note.orEmpty()) }
-    var enabled by remember(existing?.id) { mutableStateOf(existing?.enabled ?: true) }
-    var error by remember(existing?.id) { mutableStateOf(false) }
+    var form by remember(editingId) { mutableStateOf(initial) }
+    var showErrors by remember(editingId) { mutableStateOf(false) }
+    // Guards against repeated taps creating the same event more than once.
+    var saved by remember(editingId) { mutableStateOf(false) }
+    val errors = form.validate()
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.event_simple)) },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
+                    value = form.name,
+                    onValueChange = { form = form.copy(name = it) },
                     label = { Text(stringResource(R.string.event_name)) },
+                    singleLine = true,
+                    isError = showErrors && errors.name != null,
+                    supportingText = {
+                        if (showErrors) {
+                            FormErrorText(errors.name)
+                        } else {
+                            Text(stringResource(R.string.event_name_hint), style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    value = amount,
-                    onValueChange = { amount = it.filter(Char::isDigit) },
-                    label = { Text(stringResource(R.string.total_amount)) },
+                    value = form.rewardText,
+                    onValueChange = { form = form.copy(rewardText = rewardInputFilter(it)) },
+                    label = { Text(stringResource(R.string.reward_diamonds)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    isError = showErrors && errors.reward != null,
+                    supportingText = {
+                        if (showErrors) {
+                            FormErrorText(errors.reward)
+                        } else {
+                            Text(stringResource(R.string.reward_hint), style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                DateField(stringResource(R.string.delivery_date), date) { date = it }
+                DateField(
+                    label = stringResource(R.string.delivery_date),
+                    date = form.deliveryDate,
+                    onDateSelected = { form = form.copy(deliveryDate = it) },
+                    isError = showErrors && errors.deliveryDate != null,
+                    supportingText = if (showErrors) errorText(errors.deliveryDate) else null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 OutlinedTextField(
-                    value = endDate,
-                    onValueChange = { endDate = it },
-                    label = { Text(stringResource(R.string.end_date)) },
+                    value = form.note,
+                    onValueChange = { form = form.copy(note = it) },
+                    label = { Text(stringResource(R.string.event_notes)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text(stringResource(R.string.note)) },
-                    modifier = Modifier.fillMaxWidth(),
+                SwitchRow(
+                    label = stringResource(R.string.enabled),
+                    checked = form.enabled,
+                    onCheckedChange = { form = form.copy(enabled = it) },
                 )
-                Text(stringResource(R.string.category))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(EventCategory.entries) { value ->
-                        FilterChip(
-                            selected = category == value,
-                            onClick = { category = value },
-                            label = { Text(categoryLabel(value)) },
-                        )
-                    }
-                }
-                Row(Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.enabled), Modifier.weight(1f))
-                    Switch(checked = enabled, onCheckedChange = { enabled = it })
-                }
-                if (error) Text(stringResource(R.string.invalid_input), color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {
-            TextButton(
+            // `enabled = !saved` plus the flag keeps a double tap from storing the event twice.
+            Button(
+                enabled = !saved,
                 onClick = {
-                    val parsedAmount = amount.toLongOrNull()
-                    val parsedEnd = if (endDate.isBlank()) null else runCatching { LocalDate.parse(endDate) }.getOrNull()
-                    if (parsedAmount == null || name.isBlank() || (endDate.isNotBlank() && parsedEnd == null)) {
-                        error = true
-                    } else {
-                        onSave(
-                            OneTimeEventSource(
-                                id = existing?.id ?: UUID.randomUUID().toString(),
-                                name = name.trim(),
-                                date = date,
-                                amount = parsedAmount,
-                                enabled = enabled,
-                                endDate = parsedEnd,
-                                category = category,
-                                note = note,
-                            ),
-                        )
+                    showErrors = true
+                    form.toSource(editingId ?: UUID.randomUUID().toString())?.let { source ->
+                        saved = true
+                        onSave(source)
                     }
                 },
-            ) { Text(stringResource(R.string.save)) }
+            ) { Text(stringResource(R.string.save_event)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
+/**
+ * "Evento con duración o reinicio": an event that lasts, repeats or resets on a weekday.
+ *
+ * Reset day and reset time are only asked when the chosen delivery type needs them, and both
+ * dates are picked from a calendar. Saving with errors keeps the dialog open, and an edited
+ * event keeps its stored identifier so no copy is created.
+ */
 @Composable
 private fun AdvancedEventDialog(
-    startDate: LocalDate,
-    onDismiss: () -> Unit,
-    onSave: (AdvancedEventSource) -> Unit,
-) = AdvancedEventDialog(null, startDate, onDismiss, onSave)
-
-@Composable
-private fun AdvancedEventDialog(
-    existing: AdvancedEventSource?,
-    startDate: LocalDate,
+    initial: AdvancedEventForm = AdvancedEventForm(),
+    editingId: String? = null,
     onDismiss: () -> Unit,
     onSave: (AdvancedEventSource) -> Unit,
 ) {
-    var name by remember(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
-    var description by remember(existing?.id) { mutableStateOf(existing?.description.orEmpty()) }
-    var amount by remember(existing?.id) { mutableStateOf((existing?.amount ?: 0L).toString()) }
-    var date by remember(existing?.id) { mutableStateOf(existing?.startDateTime?.toLocalDate() ?: startDate) }
-    var endDate by remember(existing?.id) { mutableStateOf(existing?.endDateTime?.toLocalDate()?.toString().orEmpty()) }
-    var time by remember(existing?.id) { mutableStateOf((existing?.startDateTime?.toLocalTime() ?: LocalTime.MIDNIGHT).toString()) }
-    var endTime by remember(existing?.id) { mutableStateOf((existing?.endDateTime?.toLocalTime() ?: LocalTime.MAX).toString()) }
-    var recurrence by remember(existing?.id) { mutableStateOf(existing?.recurrence ?: RecurrenceType.ONCE) }
-    var everyN by remember(existing?.id) { mutableStateOf((existing?.everyNDays ?: 1).toString()) }
-    var weekdays by remember(existing?.id) { mutableStateOf(existing?.selectedWeekdays.orEmpty()) }
-    var exactDates by remember(existing?.id) { mutableStateOf(existing?.exactDates.orEmpty().joinToString(",")) }
-    var notes by remember(existing?.id) { mutableStateOf(existing?.notes.orEmpty()) }
-    var category by remember(existing?.id) { mutableStateOf(existing?.category ?: EventCategory.CUSTOM) }
-    var rewardAmounts by remember(existing?.id) {
-        mutableStateOf((existing?.rewards?.map { it.amount.toString() } ?: listOf("0")))
-    }
-    var enabled by remember(existing?.id) { mutableStateOf(existing?.enabled ?: true) }
-    var include by remember(existing?.id) { mutableStateOf(existing?.includeInCalculation ?: true) }
-    var error by remember(existing?.id) { mutableStateOf(false) }
+    var form by remember(editingId) { mutableStateOf(initial) }
+    var showErrors by remember(editingId) { mutableStateOf(false) }
+    var saved by remember(editingId) { mutableStateOf(false) }
+    val errors = form.validate()
+    val requiresResetDay = form.requiresResetDay()
+    val requiresResetTime = form.requiresResetTime()
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.create_advanced_event)) },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(stringResource(R.string.advanced_event_help))
+                Text(stringResource(R.string.advanced_event_help), style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
+                    value = form.name,
+                    onValueChange = { form = form.copy(name = it) },
                     label = { Text(stringResource(R.string.event_name)) },
+                    singleLine = true,
+                    isError = showErrors && errors.name != null,
+                    supportingText = { if (showErrors) FormErrorText(errors.name) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text(stringResource(R.string.note)) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = amount,
-                    onValueChange = { amount = it.filter(Char::isDigit) },
-                    label = { Text(stringResource(R.string.total_amount)) },
+                    value = form.rewardText,
+                    onValueChange = { form = form.copy(rewardText = rewardInputFilter(it), rewardTouched = true) },
+                    label = { Text(stringResource(R.string.reward_diamonds)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    isError = showErrors && errors.reward != null,
+                    supportingText = {
+                        if (showErrors) {
+                            FormErrorText(errors.reward)
+                        } else {
+                            Text(stringResource(R.string.reward_hint), style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                DateField(stringResource(R.string.start_date), date) { date = it }
-                OutlinedTextField(
-                    value = time,
-                    onValueChange = { time = it },
-                    label = { Text(stringResource(R.string.delivery_time)) },
+                DateField(
+                    label = stringResource(R.string.event_start_date),
+                    date = form.startDate,
+                    onDateSelected = { form = form.copy(startDate = it) },
+                    isError = showErrors && errors.startDate != null,
+                    supportingText = if (showErrors) errorText(errors.startDate) else null,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = endDate,
-                    onValueChange = { endDate = it },
-                    label = { Text(stringResource(R.string.end_date)) },
+                DateField(
+                    label = stringResource(R.string.event_end_date),
+                    date = form.endDate,
+                    onDateSelected = { form = form.copy(endDate = it) },
+                    isError = showErrors && errors.endDate != null,
+                    supportingText = if (showErrors) errorText(errors.endDate) else null,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = endTime,
-                    onValueChange = { endTime = it },
-                    label = { Text(stringResource(R.string.end_time)) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(stringResource(R.string.recurrence))
+                Text(stringResource(R.string.event_type), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.event_recurrence_hint), style = MaterialTheme.typography.bodySmall)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(RecurrenceType.entries) { value ->
+                    items(availableRecurrences(form.recurrence)) { value ->
                         FilterChip(
-                            selected = recurrence == value,
-                            onClick = { recurrence = value },
+                            selected = form.recurrence == value,
+                            onClick = { form = form.copy(recurrence = value) },
                             label = { Text(recurrenceLabel(value)) },
                         )
                     }
                 }
-                if (recurrence == RecurrenceType.EVERY_N_DAYS) {
+                if (form.recurrence == RecurrenceType.EVERY_N_DAYS) {
                     OutlinedTextField(
-                        value = everyN,
-                        onValueChange = { everyN = it.filter(Char::isDigit) },
+                        value = form.everyNDaysText,
+                        onValueChange = { form = form.copy(everyNDaysText = it.filter(Char::isDigit)) },
                         label = { Text(stringResource(R.string.every_n_days)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (recurrence == RecurrenceType.SELECTED_WEEKDAYS) {
-                    Text(stringResource(R.string.weekdays))
+                if (requiresResetDay) {
+                    Text(stringResource(R.string.reset_day), style = MaterialTheme.typography.titleSmall)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(JavaDayOfWeek.entries) { day ->
                             FilterChip(
-                                selected = day in weekdays,
-                                onClick = { weekdays = if (day in weekdays) weekdays - day else weekdays + day },
+                                selected = form.resetDay == day,
+                                onClick = { form = form.copy(resetDay = day) },
                                 label = { Text(day.getDisplayName(TextStyle.SHORT, Locale.getDefault())) },
                             )
                         }
                     }
+                    if (showErrors && errors.resetDay != null) FormErrorText(errors.resetDay)
                 }
-                if (recurrence == RecurrenceType.EXACT_DATES) {
-                    OutlinedTextField(
-                        value = exactDates,
-                        onValueChange = { exactDates = it },
-                        label = { Text(stringResource(R.string.exact_dates_hint)) },
+                if (requiresResetTime) {
+                    TimeField(
+                        label = stringResource(R.string.event_reset_time),
+                        time = form.resetTime,
+                        onTimeSelected = { form = form.copy(resetTime = it) },
+                        isError = showErrors && errors.resetTime != null,
+                        supportingText = if (showErrors) errorText(errors.resetTime) else null,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Text(stringResource(R.string.category))
+                if (form.recurrence == RecurrenceType.SELECTED_WEEKDAYS) {
+                    Text(stringResource(R.string.weekdays), style = MaterialTheme.typography.titleSmall)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(JavaDayOfWeek.entries) { day ->
+                            FilterChip(
+                                selected = day in form.weekdays,
+                                onClick = {
+                                    form = form.copy(
+                                        weekdays = if (day in form.weekdays) form.weekdays - day else form.weekdays + day,
+                                    )
+                                },
+                                label = { Text(day.getDisplayName(TextStyle.SHORT, Locale.getDefault())) },
+                            )
+                        }
+                    }
+                    if (showErrors && errors.weekdays != null) FormErrorText(errors.weekdays)
+                }
+                if (form.recurrence == RecurrenceType.EXACT_DATES) {
+                    Text(stringResource(R.string.exact_dates), style = MaterialTheme.typography.titleSmall)
+                    form.exactDates.forEach { date ->
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(formatDate(date), Modifier.weight(1f))
+                            IconButton(onClick = { form = form.copy(exactDates = form.exactDates - date) }) {
+                                Icon(Icons.Default.Delete, stringResource(R.string.delete))
+                            }
+                        }
+                    }
+                    DateField(
+                        label = stringResource(R.string.add_exact_date),
+                        date = null,
+                        onDateSelected = { picked -> form = form.copy(exactDates = (form.exactDates + picked).sorted()) },
+                        isError = showErrors && errors.exactDates != null,
+                        supportingText = if (showErrors) errorText(errors.exactDates) else null,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                OutlinedTextField(
+                    value = form.note,
+                    onValueChange = { form = form.copy(note = it) },
+                    label = { Text(stringResource(R.string.event_notes)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                SwitchRow(
+                    label = stringResource(R.string.enabled),
+                    checked = form.enabled,
+                    onCheckedChange = { form = form.copy(enabled = it) },
+                )
+                SwitchRow(
+                    label = stringResource(R.string.include_in_calculation),
+                    checked = form.includeInCalculation,
+                    onCheckedChange = { form = form.copy(includeInCalculation = it) },
+                )
+                Text(stringResource(R.string.category), style = MaterialTheme.typography.titleSmall)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(EventCategory.entries) { value ->
                         FilterChip(
-                            selected = category == value,
-                            onClick = { category = value },
+                            selected = form.category == value,
+                            onClick = { form = form.copy(category = value) },
                             label = { Text(categoryLabel(value)) },
                         )
                     }
                 }
-                Text(stringResource(R.string.reward_list))
-                rewardAmounts.forEachIndexed { index, value ->
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = value,
-                            onValueChange = { newValue ->
-                                rewardAmounts = rewardAmounts.toMutableList().also {
-                                    it[index] = newValue.filter(Char::isDigit)
-                                }
-                            },
-                            label = { Text(stringResource(R.string.reward_amount, index + 1)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = {
-                            rewardAmounts = rewardAmounts.filterIndexed { rewardIndex, _ -> rewardIndex != index }
-                        }) { Icon(Icons.Default.Delete, stringResource(R.string.delete)) }
-                    }
-                }
-                TextButton(onClick = { rewardAmounts = rewardAmounts + "0" }) {
-                    Text(stringResource(R.string.add_reward))
-                }
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = { Text(stringResource(R.string.note)) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.enabled), Modifier.weight(1f))
-                    Switch(checked = enabled, onCheckedChange = { enabled = it })
-                }
-                Row(Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.include_in_calculation), Modifier.weight(1f))
-                    Switch(checked = include, onCheckedChange = { include = it })
-                }
-                if (error) Text(stringResource(R.string.invalid_input), color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {
-            TextButton(
+            // `enabled = !saved` plus the flag keeps a double tap from storing the event twice.
+            Button(
+                enabled = !saved,
                 onClick = {
-                    val parsedAmount = amount.toLongOrNull()
-                    val parsedTime = runCatching { LocalTime.parse(time) }.getOrNull()
-                    val parsedEndDate = if (endDate.isBlank()) null else runCatching { LocalDate.parse(endDate) }.getOrNull()
-                    val parsedEndTime = runCatching { LocalTime.parse(endTime) }.getOrNull()
-                    val parsedEveryN = everyN.toIntOrNull()?.coerceAtLeast(1) ?: 1
-                    val parsedDates = exactDates.split(',').map { it.trim() }.filter { it.isNotBlank() }
-                        .mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
-                    val parsedRewards = rewardAmounts.mapIndexed { index, value ->
-                        RewardRule("advanced_reward_${index + 1}", value.toLongOrNull() ?: 0L)
-                    }
-                    val invalidDate = endDate.isNotBlank() && (parsedEndDate == null || parsedEndTime == null)
-                    if (parsedAmount == null || parsedTime == null || name.isBlank() || invalidDate) {
-                        error = true
-                    } else {
-                        val endDateTime = parsedEndDate?.let { LocalDateTime.of(it, parsedEndTime ?: LocalTime.MAX) }
-                        onSave(
-                            AdvancedEventSource(
-                                id = existing?.id ?: UUID.randomUUID().toString(),
-                                name = name.trim(),
-                                description = description,
-                                category = category,
-                                amount = parsedAmount,
-                                startDateTime = LocalDateTime.of(date, parsedTime),
-                                endDateTime = endDateTime,
-                                zoneId = ZoneId.systemDefault().id,
-                                recurrence = recurrence,
-                                everyNDays = parsedEveryN,
-                                deliveryTime = parsedTime,
-                                selectedWeekdays = weekdays,
-                                exactDates = parsedDates,
-                                rewards = parsedRewards,
-                                enabled = enabled,
-                                includeInCalculation = include,
-                                icon = SourceIcon.EVENT,
-                                notes = notes,
-                            ),
-                        )
+                    showErrors = true
+                    form.toSource(editingId ?: UUID.randomUUID().toString())?.let { source ->
+                        saved = true
+                        onSave(source)
                     }
                 },
-            ) { Text(stringResource(R.string.save)) }
+            ) { Text(stringResource(R.string.save_event)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
