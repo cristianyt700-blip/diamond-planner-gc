@@ -28,6 +28,7 @@ import java.time.LocalTime
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 import kotlinx.serialization.decodeFromString
@@ -186,10 +187,17 @@ class PlannerStorageModelsTest {
         eventTemplates().forEach { it.toForm("Nombre") }
 
         val reloaded = migrateStoredSources(stored, start)
+        // The stored events are restored first and untouched. The presets the migration appends are
+        // permanent sources, never events, so no template can turn them into extra events either.
+        val reloadedEvents = reloaded.filter { it is OneTimeEventSource || it is AdvancedEventSource }
 
-        assertEquals(2, reloaded.count { it is OneTimeEventSource || it is AdvancedEventSource })
-        assertEquals(listOf("event-1", "advanced-1"), reloaded.map { it.id })
-        assertEquals(custom, reloaded.take(2))
+        assertEquals(2, reloadedEvents.size)
+        assertEquals(listOf("event-1", "advanced-1"), reloadedEvents.map { it.id })
+        assertEquals(custom, reloadedEvents)
+        assertEquals(listOf("event-1", "advanced-1"), reloaded.take(2).map { it.id })
+        // No template draft ever reached the persisted list: no new id, no duplicate and nothing removed.
+        assertEquals(reloaded.size, reloaded.map { it.id }.distinct().size)
+        assertTrue(reloadedEvents.none { it.name == "Nombre" })
     }
 
     @Test

@@ -1,6 +1,7 @@
 package io.github.cristianyt700blip.diamondplanner.domain
 
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -106,15 +107,48 @@ class EventTemplateTest {
 
     @Test
     fun everyTemplateFieldRemainsEditableAndOnlySavesOnceConfirmed() {
-        val form = template(EventTemplateId.HERO_ARENA)
-            .toForm("Arena de Héroes")
-            .copy(rewardText = "20", startDate = TEST_START_DATE, endDate = TEST_START_DATE.plusDays(6))
+        val arena = template(EventTemplateId.HERO_ARENA)
 
-        val source = form.toSource("event-1")
+        // Choosing a template only pre-fills the form: a draft cannot be stored on its own.
+        val draft = arena.toForm("Arena de Héroes")
+        assertTrue(draft.validate().hasAny)
+        assertNull(draft.toSource("event-1"))
 
-        assertNotNull(source)
-        assertEquals("event-1", source!!.id)
-        assertEquals(20L, source.amount)
-        assertEquals(TEST_START_DATE, source.startDateTime.toLocalDate())
+        // Every suggested field is replaced by the value the player types.
+        val userStart = TEST_START_DATE
+        val userEnd = TEST_START_DATE.plusDays(6)
+        val userTime = LocalTime.of(18, 30)
+        val form = draft.copy(
+            name = "Arena de Héroes",
+            rewardText = "20",
+            startDate = userStart,
+            endDate = userEnd,
+            // The reset day belongs to the player too, so the start date is kept exactly as typed.
+            resetDay = userStart.dayOfWeek,
+            resetTime = userTime,
+        )
+
+        // Confirming the form stores the event once, and only then.
+        val confirmed = form.toSource("event-1")
+
+        assertNotNull(confirmed)
+        assertEquals("event-1", confirmed!!.id)
+        assertEquals("Arena de Héroes", confirmed.name)
+        assertEquals(20L, confirmed.amount)
+        assertEquals(userStart, confirmed.startDateTime.toLocalDate())
+        assertEquals(userEnd, confirmed.endDateTime?.toLocalDate())
+        assertEquals(RecurrenceType.WEEKLY, confirmed.recurrence)
+        assertEquals(userTime, confirmed.deliveryTime)
+
+        // Cancelling discards the draft, so it never reaches the stored list.
+        assertNull(draft.toSource("event-2"))
+
+        // The weekly suggestion is only a default: with the suggested Thursday the start moves forward
+        // to the first Thursday (2025-01-01 is a Wednesday), never backwards, and the reset day is still
+        // the one the player confirms.
+        val onSuggestedDay = form.copy(resetDay = DayOfWeek.THURSDAY).toSource("event-3")!!
+        assertEquals(LocalDate.of(2025, 1, 2), onSuggestedDay.startDateTime.toLocalDate())
+        assertEquals(DayOfWeek.THURSDAY, onSuggestedDay.startDateTime.dayOfWeek)
+        assertFalse(onSuggestedDay.startDateTime.toLocalDate().isBefore(userStart))
     }
 }
