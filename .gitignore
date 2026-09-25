@@ -1,0 +1,50 @@
+# Gradle
+.gradle/
+build/
+
+# Android Studio / IntelliJ IDEA
+.idea/
+*.iml
+
+# Local configuration
+local.properties
+.cxx/
+.externalNativeBuild/
+
+# Build outputs
+**/build/
+*.apk
+*.aab
+*.ap_
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+.DS_Store
+*.log
+*.hprof
+hs_err_pid*
+replay_pid*
+
+# Secrets and credentials
+.env
+.env.*
+!.env.example
+secrets/
+credentials/
+**/secrets/
+**/credentials/
+secrets.properties
+credentials.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+google-services.json
+
