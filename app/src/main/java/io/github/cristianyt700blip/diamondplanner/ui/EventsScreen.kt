@@ -303,19 +303,22 @@ private fun EventTemplateDialog(
     onDismiss: () -> Unit,
     onSelect: (EventCategory, String) -> Unit,
 ) {
+    val heroArenaLabel = stringResource(R.string.template_hero_arena)
+    val finalBossLabel = stringResource(R.string.template_final_boss)
+    val chaosPvpLabel = stringResource(R.string.template_chaos_pvp)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.event_templates)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TemplateButton(R.string.template_hero_arena) {
-                    onSelect(EventCategory.HERO_ARENA, stringResource(R.string.template_hero_arena))
+                TemplateButton(heroArenaLabel) {
+                    onSelect(EventCategory.HERO_ARENA, heroArenaLabel)
                 }
-                TemplateButton(R.string.template_final_boss) {
-                    onSelect(EventCategory.FINAL_BOSS, stringResource(R.string.template_final_boss))
+                TemplateButton(finalBossLabel) {
+                    onSelect(EventCategory.FINAL_BOSS, finalBossLabel)
                 }
-                TemplateButton(R.string.template_chaos_pvp) {
-                    onSelect(EventCategory.CHAOS_PVP, stringResource(R.string.template_chaos_pvp))
+                TemplateButton(chaosPvpLabel) {
+                    onSelect(EventCategory.CHAOS_PVP, chaosPvpLabel)
                 }
             }
         },
@@ -325,8 +328,8 @@ private fun EventTemplateDialog(
 }
 
 @Composable
-private fun TemplateButton(labelRes: Int, onClick: () -> Unit) {
-    TextButton(onClick = onClick) { Text(stringResource(labelRes)) }
+private fun TemplateButton(label: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick) { Text(label) }
 }
 
 @Composable

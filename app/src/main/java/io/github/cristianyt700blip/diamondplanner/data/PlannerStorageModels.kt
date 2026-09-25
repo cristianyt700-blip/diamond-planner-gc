@@ -18,6 +18,7 @@ import io.github.cristianyt700blip.diamondplanner.domain.RewardRule
 import io.github.cristianyt700blip.diamondplanner.domain.SourceIcon
 import io.github.cristianyt700blip.diamondplanner.domain.SourceType
 import io.github.cristianyt700blip.diamondplanner.domain.SpecialLoginSource
+import io.github.cristianyt700blip.diamondplanner.domain.UpcomingReward
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyCalculationMode
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyMissionSource
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyPvpSource
