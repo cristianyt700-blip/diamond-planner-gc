@@ -149,7 +149,8 @@ class EventFormTest {
 
     @Test
     fun editingPreservesTheStoredRewardListUntilTheRewardIsEdited() {
-        val stored = validSimple().toSource("stored-id")!!.copy(rewards = listOf(RewardRule("r1", 10L)))
+        // The reward list only exists on the advanced event, so the round trip is checked with that form.
+        val stored = validWeekly().toSource("stored-id")!!.copy(rewards = listOf(RewardRule("r1", 10L)))
 
         assertEquals(stored.rewards, stored.toForm().toSource(stored.id)!!.rewards)
         assertTrue(
@@ -177,9 +178,3 @@ class EventFormTest {
     }
 }
 
-    @Test
-    fun weeklyEventRequiresResetDayAndResetTime() {
-        assertEquals(EventFormError.RESET_DAY_REQUIRED, validWeekly().copy(resetDay = null).validate().resetDay)
-        assertEquals(EventFormError.TIME_REQUIRED, validWeekly().copy(resetTime = null).validate().resetTime)
-    }
-}

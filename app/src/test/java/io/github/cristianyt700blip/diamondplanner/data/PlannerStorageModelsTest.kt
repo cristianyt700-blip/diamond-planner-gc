@@ -7,6 +7,7 @@ import io.github.cristianyt700blip.diamondplanner.domain.CustomOneTimeSource
 import io.github.cristianyt700blip.diamondplanner.domain.CustomWeeklySource
 import io.github.cristianyt700blip.diamondplanner.domain.DailyMissionSource
 import io.github.cristianyt700blip.diamondplanner.domain.DiamondCalculationEngine
+import io.github.cristianyt700blip.diamondplanner.domain.DiamondSource
 import io.github.cristianyt700blip.diamondplanner.domain.EventCategory
 import io.github.cristianyt700blip.diamondplanner.domain.LOGIN_REWARD_CYCLE_TOTAL
 import io.github.cristianyt700blip.diamondplanner.domain.LoginCycleSource
@@ -151,11 +152,16 @@ class PlannerStorageModelsTest {
             recurrence = RecurrenceType.WEEKLY,
         )
 
-        listOf(simple, advanced).forEach { source ->
+        listOf<DiamondSource>(simple, advanced).forEach { source ->
             val restored = source.toStored().toDomain(start)
-            val form = if (restored is OneTimeEventSource) restored.toForm() else (restored as AdvancedEventSource).toForm()
-            val saved = form.toSource(source.id)
+            // Each event kind has its own form, so the round trip is checked per type to keep the result a DiamondSource.
+            val saved: DiamondSource? = when (restored) {
+                is OneTimeEventSource -> restored.toForm().toSource(source.id)
+                is AdvancedEventSource -> restored.toForm().toSource(source.id)
+                else -> null
+            }
 
+            assertNotNull(saved)
             assertEquals(source.id, saved!!.id)
             assertEquals(source.name, saved.name)
             assertEquals(source.amount, saved.amount)
