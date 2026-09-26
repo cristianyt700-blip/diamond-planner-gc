@@ -141,14 +141,20 @@ class GuidedFlowTest {
 
     @Test
     fun disablingASourceRemovesItFromTheGainsButKeepsItStored() {
-        val enabled = listOf<DiamondSource>(DailyMissionSource("daily", "Diarias", 4L))
-        val disabled = listOf(enabled.first().copy(enabled = false))
+        // The concrete type is what makes copy() available: DiamondSource is a sealed interface and
+        // declares no copy() of its own, so the list is kept as DailyMissionSource.
+        val enabled = listOf(DailyMissionSource("daily", "Diarias", 4L))
+        val disabled: List<DailyMissionSource> = listOf(enabled.first().copy(enabled = false))
 
         val withIt = successfulProjection(calculationInput(sources = enabled))
         val withoutIt = successfulProjection(calculationInput(sources = disabled))
 
         assertEquals(40L, withIt.additionalDiamonds)
         assertEquals(0L, withoutIt.additionalDiamonds)
+        // Editing the switch keeps every other field, and it never adds a second entry.
+        assertEquals("daily", disabled.single().id)
+        assertEquals("Diarias", disabled.single().name)
+        assertEquals(4L, disabled.single().amount)
         assertEquals(1, disabled.size)
     }
 
@@ -388,12 +394,16 @@ class GuidedFlowTest {
 
     @Test
     fun theCycleRejectsNegativeRewardsButAcceptsZero() {
-        val negative = validateLoginCycle(LoginCycleInput("14", true, listOf(LoginCycleDayInput(2, "-5"))))
-        val zero = validateLoginCycle(LoginCycleInput("14", true, listOf(LoginCycleDayInput(2, "0"))))
+        val negativeInput = LoginCycleInput("14", true, listOf(LoginCycleDayInput(2, "-5")))
+        val zeroInput = LoginCycleInput("14", true, listOf(LoginCycleDayInput(2, "0")))
+        val negative = validateLoginCycle(negativeInput)
+        val zero = validateLoginCycle(zeroInput)
 
         assertEquals(LoginCycleError.AMOUNT_NEGATIVE, negative.dayErrors[2])
         assertNull(zero.dayErrors[2])
-        assertNotNull(zero.toRewards())
+        // toRewards() is an extension on LoginCycleInput, so it is called on the editor state itself.
+        assertNotNull(zeroInput.toRewards())
+        assertNull(negativeInput.toRewards())
     }
 
     @Test
