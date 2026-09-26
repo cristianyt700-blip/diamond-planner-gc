@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -176,6 +177,8 @@ private fun StepFooter(step: FlowStep, viewModel: PlannerViewModel) {
 // Step 1: "Tus diamantes"
 // ---------------------------------------------------------------------------
 
+// The item lambdas below are composable, so this scope opts in for the date picker it opens.
+@OptIn(ExperimentalMaterial3Api::class)
 private fun LazyListScope.stepOne(
     state: PlannerUiState,
     viewModel: PlannerViewModel,
@@ -392,11 +395,14 @@ private fun LazyListScope.stepThree(
     // Suggested events. Each one only opens the editor; nothing is stored on its own.
     items(templates.size) { index ->
         val template = templates[index]
+        // The localized name is resolved right here, in the composable item scope, because the
+        // callback below is a plain lambda and can never call a composable function itself.
+        val name = eventTemplateName(template.id)
         SuggestedEventCard(
-            name = eventTemplateName(template.id),
+            name = name,
             hint = eventTemplateHint(template.id),
             amount = PlannerDefaults.suggestedEventAmount(template.id),
-            onUse = { onOpenEditor(template.toForm(eventTemplateName(template.id))) },
+            onUse = { onOpenEditor(template.toForm(name)) },
         )
     }
 

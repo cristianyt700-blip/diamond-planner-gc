@@ -433,6 +433,7 @@ private fun templateHint(id: EventTemplateId): String = stringResource(
  * [editingId] is the stored identifier, so saving an edited event updates it in place instead of
  * creating a copy. The dialog stays open while the form has errors.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SimpleEventDialog(
     onDismiss: () -> Unit,

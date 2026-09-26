@@ -150,6 +150,7 @@ private fun is24HourFormat(): Boolean =
  * Blocks every day before [minimum], so an impossible target date cannot be picked at all.
  * The comparison is done on the UTC day, matching the millis the picker works with.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun rememberSelectableDates(minimum: LocalDate? = null, maximum: LocalDate? = null): SelectableDates =
     remember(minimum, maximum) {

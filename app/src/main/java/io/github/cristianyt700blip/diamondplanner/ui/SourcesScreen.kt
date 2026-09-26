@@ -26,6 +26,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -202,6 +203,8 @@ private fun AddSourceDialog(onDismiss: () -> Unit, onSelect: (AddKind) -> Unit) 
     )
 }
 
+// The two calendar fields below expose the Material date picker, which is still experimental.
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SourceEditorDialog(
     source: DiamondSource,
@@ -233,6 +236,10 @@ fun SourceEditorDialog(
     val isCustom = source is CustomDailySource || source is CustomWeeklySource || source is CustomOneTimeSource
     val showsDate = source is OneTimeEventSource || source is CustomOneTimeSource ||
         source is LoginRewardSource || source is SpecialLoginSource
+    // `endDate` is a delegated state, and a delegated property can never be smart cast. Reading it
+    // once into an immutable local lets the null check and the comparison below work on a plain
+    // value, so the end date is validated against the start date without any unsafe assertion.
+    val selectedEndDate: LocalDate? = endDate
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -274,10 +281,10 @@ fun SourceEditorDialog(
                     // as "fewdfr" is impossible and the end can never precede the start.
                     DateField(
                         label = stringResource(R.string.end_date),
-                        date = endDate,
+                        date = selectedEndDate,
                         onDateSelected = { selected -> endDate = selected },
-                        isError = error && endDate != null && selectedBeforeStart(selected, date),
-                        supportingText = if (endDate == null) {
+                        isError = error && selectedEndDate != null && selectedBeforeStart(selectedEndDate, date),
+                        supportingText = if (selectedEndDate == null) {
                             stringResource(R.string.end_date_optional)
                         } else {
                             null
@@ -311,12 +318,12 @@ fun SourceEditorDialog(
                     val parsedAmount = amount.toLongOrNull()
                     // The end date comes from the calendar, so it is either a real date or unset and
                     // the only remaining check is that it does not precede the start.
-                    val invalidEndDate = endDate != null && selectedBeforeStart(endDate, date)
+                    val invalidEndDate = selectedEndDate != null && selectedBeforeStart(selectedEndDate, date)
                     val invalidName = isCustom && name.isBlank()
                     if (parsedAmount == null && !isLoginReward || invalidName || invalidEndDate) {
                         error = true
                     } else {
-                        onSave(updateSource(source, name, parsedAmount ?: source.amount, enabled, date, endDate))
+                        onSave(updateSource(source, name, parsedAmount ?: source.amount, enabled, date, selectedEndDate))
                     }
                 },
             ) { Text(stringResource(R.string.save)) }
