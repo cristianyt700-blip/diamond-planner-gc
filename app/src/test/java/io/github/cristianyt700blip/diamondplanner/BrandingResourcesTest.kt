@@ -145,9 +145,21 @@ class BrandingResourcesTest {
             .map { it.groupValues[2] }
             .toSet()
 
+        // A real drawable or mipmap is a file whose name is exactly the resource name plus a valid
+        // extension, and it can live in any qualified folder: the brand logo, for instance, is a
+        // bitmap in drawable-nodpi and not an XML. The folders are discovered instead of hardcoded, so
+        // any qualifier, such as drawable-hdpi or mipmap-anydpi-v26, is covered as well.
+        val extensions = listOf("xml", "png", "webp", "jpg", "jpeg")
+        val folders = (resDir.listFiles()?.toList() ?: emptyList())
+            .filter { folder ->
+                folder.isDirectory && (folder.name == "drawable" || folder.name.startsWith("drawable-") ||
+                    folder.name == "mipmap" || folder.name.startsWith("mipmap-"))
+            }
+
         referenced.forEach { name ->
-            val found = sequenceOf("drawable", "drawable-nodpi", "mipmap-anydpi-v26", "mipmap")
-                .any { File(resDir, "$it/$name").exists() || File(resDir, "$it/$name.xml").exists() }
+            val found = folders.any { folder ->
+                extensions.any { extension -> File(folder, "$name.$extension").exists() }
+            }
             assertTrue("Referenced resource '$name' does not exist", found)
         }
         assertTrue(referenced.contains("liones_gem_tool_logo"))

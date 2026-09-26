@@ -97,7 +97,10 @@ class PlannerViewModel(private val repository: PlannerRepository) : ViewModel() 
             _uiState.update { current ->
                 if (current.isLoading) return@update current
                 current.copy(
-                    sources = mergePresets(persisted.input.sources, persisted.input.startDate),
+                    // The stored list is adopted as it is: it is the one the Fuentes tab just saved,
+                    // so an external edit, a custom source and a source the player switched off all
+                    // survive. The presets only come back on purpose, through restorePresetSources().
+                    sources = persisted.input.sources,
                     startDate = persisted.input.startDate,
                     targetDate = persisted.input.targetDate,
                     includeStartDate = persisted.input.includeStartDate,
