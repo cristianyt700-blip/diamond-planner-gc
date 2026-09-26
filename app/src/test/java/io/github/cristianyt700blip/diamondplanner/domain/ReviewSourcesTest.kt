@@ -65,11 +65,11 @@ class ReviewSourcesTest {
             LoginCycleSource("legacy_login_cycle", amount = 1L, cycleStartOffsetDays = 0, cycleDurationDays = 14),
             enabledLoginReward(),
             enabledSpecialLogin(),
-            CustomDailySource("c-daily"),
-            CustomWeeklySource("c-weekly"),
+            CustomDailySource("c-daily", "Regalo diario"),
+            CustomWeeklySource("c-weekly", "Regalo semanal"),
             OneTimeEventSource("event", "Evento", start, 5L),
             CustomOneTimeSource("c-once", "Uno", start, 5L),
-            AdvancedEventSource("advanced", startDateTime = LocalDateTime.of(start, LocalTime.MIDNIGHT)),
+            AdvancedEventSource("advanced", "Evento avanzado", startDateTime = LocalDateTime.of(start, LocalTime.MIDNIGHT)),
         )
 
         everyType.forEach { source ->
@@ -125,7 +125,7 @@ class ReviewSourcesTest {
         val custom = enabledCustomSource()
 
         assertEquals("Regalo de la guild", custom.name)
-        assertEquals(listOf(custom), custom.reviewSources())
+        assertEquals(listOf(custom), listOf(custom).reviewSources())
     }
 
     // -----------------------------------------------------------------------
@@ -224,7 +224,8 @@ class ReviewSourcesTest {
     @Test
     fun theLoginRewardPaysFiveDiamondsOnDaysTwoSixNineAndThirteen() {
         val source = enabledLoginReward()
-        assertEquals(listOf(2, 6, 9, 13), source.rewards.map { it.dayOfCycle }.sorted())
+        // dayOfCycle is nullable, so the days are unwrapped before the order is compared.
+        assertEquals(listOf(2, 6, 9, 13), source.rewards.mapNotNull { it.dayOfCycle }.sorted())
         assertTrue(source.rewards.all { it.amount == 5L })
         assertEquals(20L, source.totalConfiguredAmount())
         assertEquals(20L, source.reviewAmount())
@@ -285,7 +286,7 @@ class ReviewSourcesTest {
     fun theLoginRewardIsReviewedEvenWhenNoDayMatchesTheStartOfThePeriod() {
         // Enabled and valid: it must be listed, because "no reward today" is not the same as "off".
         val source = enabledLoginReward()
-        assertEquals(listOf("standard_login_reward"), source.reviewSources().map { it.id })
+        assertEquals(listOf("standard_login_reward"), listOf(source).reviewSources().map { it.id })
         assertTrue(source.isValidForCalculation())
     }
 
@@ -305,7 +306,7 @@ class ReviewSourcesTest {
     fun anEnabledSpecialLoginIsReviewedAndPaysItsConfiguredAmount() {
         val source = enabledSpecialLogin()
 
-        assertEquals(listOf("special_login"), source.reviewSources().map { it.id })
+        assertEquals(listOf("special_login"), listOf(source).reviewSources().map { it.id })
 
         val projection = successfulProjection(
             calculationInput(
