@@ -4,11 +4,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -16,6 +21,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,17 +50,18 @@ import io.github.cristianyt700blip.diamondplanner.domain.CustomWeeklySource
 import io.github.cristianyt700blip.diamondplanner.domain.DailyMissionSource
 import io.github.cristianyt700blip.diamondplanner.domain.DiamondSource
 import io.github.cristianyt700blip.diamondplanner.domain.KnighthoodLoginSource
+import io.github.cristianyt700blip.diamondplanner.domain.LoginCycleDayInput
+import io.github.cristianyt700blip.diamondplanner.domain.LoginCycleError
 import io.github.cristianyt700blip.diamondplanner.domain.LoginCycleSource
 import io.github.cristianyt700blip.diamondplanner.domain.LoginRewardSource
 import io.github.cristianyt700blip.diamondplanner.domain.OneTimeEventSource
-import io.github.cristianyt700blip.diamondplanner.domain.RewardRule
-import io.github.cristianyt700blip.diamondplanner.domain.RecurrenceType
+import io.github.cristianyt700blip.diamondplanner.domain.toCycleInput
+import io.github.cristianyt700blip.diamondplanner.domain.toRewards
+import io.github.cristianyt700blip.diamondplanner.domain.validateLoginCycle
 import io.github.cristianyt700blip.diamondplanner.domain.SpecialLoginSource
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyMissionSource
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyPvpSource
-import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.LocalTime
 import java.util.UUID
 
 private enum class AddKind { DAILY, WEEKLY, ONE_TIME }
@@ -215,15 +222,14 @@ fun SourceEditorDialog(
     }
     var endDate by remember(source.id) {
         mutableStateOf(
-            (source as? OneTimeEventSource)?.endDate?.toString()
-                ?: (source as? LoginRewardSource)?.endDate?.toString()
-                ?: (source as? SpecialLoginSource)?.endDate?.toString()
-                ?: "",
+            (source as? OneTimeEventSource)?.endDate
+                ?: (source as? LoginRewardSource)?.endDate
+                ?: (source as? SpecialLoginSource)?.endDate,
         )
     }
     var error by remember(source.id) { mutableStateOf(false) }
-    var loginReward by remember(source.id) { mutableStateOf(source as? LoginRewardSource) }
-    val isLoginReward = source is LoginRewardSource
+    var editingLoginReward by remember(source.id) { mutableStateOf(false) }
+    var isLoginReward = source is LoginRewardSource
     val isCustom = source is CustomDailySource || source is CustomWeeklySource || source is CustomOneTimeSource
     val showsDate = source is OneTimeEventSource || source is CustomOneTimeSource ||
         source is LoginRewardSource || source is SpecialLoginSource
@@ -233,7 +239,12 @@ fun SourceEditorDialog(
         title = { Text(stringResource(R.string.edit_source)) },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                // Scrolls and stays clear of the keyboard, so no field or button is ever hidden.
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+                    .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (isCustom) {
@@ -259,18 +270,28 @@ fun SourceEditorDialog(
                         date = date,
                         onDateSelected = { selected -> date = selected },
                     )
-                    OutlinedTextField(
-                        value = endDate,
-                        onValueChange = { endDate = it },
-                        label = { Text(stringResource(R.string.end_date)) },
+                    // A read only calendar field: the end date is never typed by hand, so text such
+                    // as "fewdfr" is impossible and the end can never precede the start.
+                    DateField(
+                        label = stringResource(R.string.end_date),
+                        date = endDate,
+                        onDateSelected = { selected -> endDate = selected },
+                        isError = error && endDate != null && selectedBeforeStart(selected, date),
+                        supportingText = if (endDate == null) {
+                            stringResource(R.string.end_date_optional)
+                        } else {
+                            null
+                        },
+                        selectableDates = rememberSelectableDates(minimum = date),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 if (isLoginReward) {
-                    LoginRewardFields(
-                        source = loginReward ?: source as LoginRewardSource,
-                        onChange = { loginReward = it },
-                    )
+                    // The cycle has its own editor, opened in its own dialog.
+                    OutlinedButton(
+                        onClick = { editingLoginReward = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.login_reward_edit)) }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -288,15 +309,134 @@ fun SourceEditorDialog(
             TextButton(
                 onClick = {
                     val parsedAmount = amount.toLongOrNull()
-                    val parsedEndDate = if (endDate.isBlank()) null else runCatching { LocalDate.parse(endDate) }.getOrNull()
-                    val invalidEndDate = endDate.isNotBlank() && parsedEndDate == null
+                    // The end date comes from the calendar, so it is either a real date or unset and
+                    // the only remaining check is that it does not precede the start.
+                    val invalidEndDate = endDate != null && selectedBeforeStart(endDate, date)
                     val invalidName = isCustom && name.isBlank()
                     if (parsedAmount == null && !isLoginReward || invalidName || invalidEndDate) {
                         error = true
                     } else {
-                        val editedSource = if (isLoginReward) loginReward ?: source else source
-                        onSave(updateSource(editedSource, name, parsedAmount ?: source.amount, enabled, date, parsedEndDate))
+                        onSave(updateSource(source, name, parsedAmount ?: source.amount, enabled, date, endDate))
                     }
+                },
+            ) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+
+    // The cycle editor is a separate dialog, so scrolling the source form is never blocked by it.
+    if (editingLoginReward && source is LoginRewardSource) {
+        LoginRewardDialog(
+            initial = source,
+            onDismiss = { editingLoginReward = false },
+            onSave = { updated ->
+                editingLoginReward = false
+                onSave(updated)
+            },
+        )
+    }
+}
+
+/** True when [candidate] would end a period before [start] begins. */
+private fun selectedBeforeStart(candidate: LocalDate, start: LocalDate): Boolean = candidate.isBefore(start)
+
+/**
+ * The "Recompensa de acceso" cycle editor.
+ *
+ * It is a plain scrolling column: the four default days plus the cycle length and the repeat switch
+ * are taller than a small screen, and without scrolling "Día 13" and the Save button end up behind
+ * the keyboard or the navigation bar. Cancelling simply discards the draft, so the stored cycle is
+ * never modified by a cancelled edit.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LoginRewardDialog(
+    initial: LoginRewardSource,
+    onDismiss: () -> Unit,
+    onSave: (LoginRewardSource) -> Unit,
+) {
+    var form by remember(initial.id) { mutableStateOf(initial.toCycleInput()) }
+    var showErrors by remember(initial.id) { mutableStateOf(false) }
+    var saved by remember(initial.id) { mutableStateOf(false) }
+    val errors = validateLoginCycle(form)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.standard_login_reward)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(stringResource(R.string.login_reward_description), style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = form.durationText,
+                    onValueChange = { text -> form = form.copy(durationText = text.filter(Char::isDigit)) },
+                    label = { Text(stringResource(R.string.cycle_duration)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    isError = showErrors && errors.duration != null,
+                    supportingText = {
+                        Text(
+                            if (showErrors && errors.duration != null) {
+                                stringResource(loginCycleErrorRes(errors.duration!!))
+                            } else {
+                                stringResource(R.string.cycle_duration_help)
+                            },
+                            color = if (showErrors && errors.duration != null) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.repeats), modifier = Modifier.weight(1f))
+                    Switch(checked = form.repeats, onCheckedChange = { form = form.copy(repeats = it) })
+                }
+                form.days.forEach { day ->
+                    LoginCycleDayField(
+                        day = day,
+                        error = if (showErrors) errors.dayErrors[day.day] else null,
+                        onAmountChange = { digits ->
+                            form = form.copy(
+                                days = form.days.map { if (it.day == day.day) it.copy(amountText = digits) else it },
+                            )
+                        },
+                    )
+                }
+                Text(
+                    stringResource(R.string.login_cycle_total, formatNumber(form.totalPerCycle())),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !saved,
+                onClick = {
+                    showErrors = true
+                    // A cycle that is still invalid keeps the dialog open and stores nothing.
+                    val rewards = form.toRewards() ?: return@Button
+                    saved = true
+                    onSave(
+                        initial.copy(
+                            cycleDurationDays = form.duration ?: initial.cycleDurationDays,
+                            repeats = form.repeats,
+                            rewards = rewards,
+                            amount = rewards.sumOf { it.amount },
+                        ),
+                    )
                 },
             ) { Text(stringResource(R.string.save)) }
         },
@@ -304,88 +444,38 @@ fun SourceEditorDialog(
     )
 }
 
+/** One cycle day: a numeric field for its reward, with the error shown right underneath. */
 @Composable
-private fun LoginRewardFields(
-    source: LoginRewardSource,
-    onChange: (LoginRewardSource) -> Unit,
+private fun LoginCycleDayField(
+    day: LoginCycleDayInput,
+    error: LoginCycleError?,
+    onAmountChange: (String) -> Unit,
 ) {
-    var cycleDuration by remember(source.id) { mutableStateOf(source.cycleDurationDays.toString()) }
-    var repeats by remember(source.id) { mutableStateOf(source.repeats) }
-    var reward2 by remember(source.id) { mutableStateOf(source.rewardAmountForDay(2).toString()) }
-    var reward6 by remember(source.id) { mutableStateOf(source.rewardAmountForDay(6).toString()) }
-    var reward9 by remember(source.id) { mutableStateOf(source.rewardAmountForDay(9).toString()) }
-    var reward13 by remember(source.id) { mutableStateOf(source.rewardAmountForDay(13).toString()) }
-
-    fun update(
-        cycle: String = cycleDuration,
-        shouldRepeat: Boolean = repeats,
-        rewards: List<RewardRule> = source.rewards,
-    ) {
-        onChange(
-            source.copy(
-                cycleDurationDays = cycle.toIntOrNull()?.coerceAtLeast(1) ?: source.cycleDurationDays,
-                repeats = shouldRepeat,
-                rewards = rewards,
-            ),
-        )
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(stringResource(R.string.login_reward_description), style = MaterialTheme.typography.bodySmall)
-        OutlinedTextField(
-            value = cycleDuration,
-            onValueChange = {
-                cycleDuration = it.filter(Char::isDigit)
-                update(cycle = cycleDuration)
-            },
-            label = { Text(stringResource(R.string.cycle_duration)) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.repeats), modifier = Modifier.weight(1f))
-            Switch(checked = repeats, onCheckedChange = { repeats = it; update(shouldRepeat = it) })
-        }
-        RewardAmountField(stringResource(R.string.reward_day_2), reward2) {
-            reward2 = it
-            update(rewards = buildRewards(reward2, reward6, reward9, reward13))
-        }
-        RewardAmountField(stringResource(R.string.reward_day_6), reward6) {
-            reward6 = it
-            update(rewards = buildRewards(reward2, reward6, reward9, reward13))
-        }
-        RewardAmountField(stringResource(R.string.reward_day_9), reward9) {
-            reward9 = it
-            update(rewards = buildRewards(reward2, reward6, reward9, reward13))
-        }
-        RewardAmountField(stringResource(R.string.reward_day_13), reward13) {
-            reward13 = it
-            update(rewards = buildRewards(reward2, reward6, reward9, reward13))
-        }
-    }
-}
-
-/** Reads the stored amount for a cycle day, keeping customized cycles intact. */
-private fun LoginRewardSource.rewardAmountForDay(day: Int): Long =
-    rewards.firstOrNull { it.dayOfCycle == day && it.date == null }?.amount ?: 0L
-
-private fun buildRewards(day2: String, day6: String, day9: String, day13: String): List<RewardRule> =
-    listOf(
-        RewardRule("login_day_2", day2.toLongOrNull() ?: 0L, 2),
-        RewardRule("login_day_6", day6.toLongOrNull() ?: 0L, 6),
-        RewardRule("login_day_9", day9.toLongOrNull() ?: 0L, 9),
-        RewardRule("login_day_13", day13.toLongOrNull() ?: 0L, 13),
-    )
-
-@Composable
-private fun RewardAmountField(label: String, value: String, onValueChange: (String) -> Unit) {
     OutlinedTextField(
-        value = value,
-        onValueChange = { onValueChange(it.filter(Char::isDigit)) },
-        label = { Text(label) },
+        value = day.amountText,
+        onValueChange = { text -> onAmountChange(text.filter(Char::isDigit)) },
+        label = { Text(stringResource(R.string.reward_day_number, day.day)) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        isError = error != null,
+        supportingText = {
+            error?.let {
+                Text(stringResource(loginCycleErrorRes(it)), color = MaterialTheme.colorScheme.error)
+            }
+        },
         modifier = Modifier.fillMaxWidth(),
     )
+}
+
+private fun loginCycleErrorRes(error: LoginCycleError): Int = when (error) {
+    LoginCycleError.DURATION_REQUIRED -> R.string.cycle_duration_required
+    LoginCycleError.DURATION_NOT_A_NUMBER -> R.string.cycle_duration_number
+    LoginCycleError.DURATION_TOO_SMALL -> R.string.cycle_duration_minimum
+    LoginCycleError.DUPLICATE_DAY -> R.string.cycle_day_duplicate
+    LoginCycleError.DAY_OUTSIDE_CYCLE -> R.string.cycle_day_outside
+    LoginCycleError.AMOUNT_REQUIRED -> R.string.cycle_amount_required
+    LoginCycleError.AMOUNT_NOT_A_NUMBER -> R.string.cycle_amount_number
+    LoginCycleError.AMOUNT_NEGATIVE -> R.string.cycle_amount_negative
 }
 
 private fun updateSource(

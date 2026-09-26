@@ -8,9 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
@@ -70,13 +74,13 @@ import io.github.cristianyt700blip.diamondplanner.domain.WeeklyMissionSource
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyPvpSource
 import java.time.LocalDate
 
-private enum class Destination { SUMMARY, SOURCES, EVENTS, SETTINGS }
+private enum class Destination { FLOW, SOURCES, EVENTS, SETTINGS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlannerApp(viewModel: PlannerViewModel) {
     val state by viewModel.uiState.collectAsState()
-    var destination by rememberSaveable { mutableStateOf(Destination.SUMMARY) }
+    var destination by rememberSaveable { mutableStateOf(Destination.FLOW) }
     val showTutorial = !state.isLoading && !state.tutorialCompleted
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -95,7 +99,7 @@ fun PlannerApp(viewModel: PlannerViewModel) {
         topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }) },
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = destination == Destination.SUMMARY, onClick = { destination = Destination.SUMMARY }, icon = { Icon(Icons.Default.Home, stringResource(R.string.summary)) }, label = { Text(stringResource(R.string.summary)) })
+                NavigationBarItem(selected = destination == Destination.FLOW, onClick = { destination = Destination.FLOW }, icon = { Icon(Icons.Default.Home, stringResource(R.string.flow_tab)) }, label = { Text(stringResource(R.string.flow_tab)) })
                 NavigationBarItem(selected = destination == Destination.SOURCES, onClick = { destination = Destination.SOURCES }, icon = { Icon(Icons.Default.Star, stringResource(R.string.sources)) }, label = { Text(stringResource(R.string.sources)) })
                 NavigationBarItem(selected = destination == Destination.EVENTS, onClick = { destination = Destination.EVENTS }, icon = { Icon(Icons.Default.Event, stringResource(R.string.events)) }, label = { Text(stringResource(R.string.events)) })
                 NavigationBarItem(selected = destination == Destination.SETTINGS, onClick = { destination = Destination.SETTINGS }, icon = { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }, label = { Text(stringResource(R.string.settings)) })
@@ -105,7 +109,8 @@ fun PlannerApp(viewModel: PlannerViewModel) {
     ) { padding ->
         Surface(Modifier.fillMaxSize().padding(padding)) {
             when (destination) {
-                Destination.SUMMARY -> SummaryScreen(state, viewModel, onNavigate = { index -> destination = when (index) { 1 -> Destination.SOURCES; 2 -> Destination.EVENTS; else -> Destination.SUMMARY } })
+                // The guided flow is the main screen; the other tabs stay available for advanced editing.
+                Destination.FLOW -> GuidedFlowScreen(state, viewModel)
                 Destination.SOURCES -> SourcesScreen(state, viewModel)
                 Destination.EVENTS -> EventsScreen(state, viewModel)
                 Destination.SETTINGS -> SettingsScreen(state, viewModel, context)
@@ -114,12 +119,32 @@ fun PlannerApp(viewModel: PlannerViewModel) {
     }
 }
 
+/**
+ * The tutorial.
+ *
+ * The content scrolls so it fits a small screen, and the navigation footer sits above the system
+ * navigation bar, so "Omitir" and "Siguiente" are never hidden behind it. The last step says
+ * "Empezar" instead of "Siguiente".
+ */
 @Composable
 private fun TutorialScreen(state: PlannerUiState, onSkip: () -> Unit, onFinish: () -> Unit, onStep: (Int) -> Unit) {
     val step = state.tutorialStep
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.SpaceBetween) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Icon(Icons.Default.Diamond, stringResource(R.string.app_name), Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
+    val isLast = step >= 4
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Icon(
+                Icons.Default.Diamond,
+                stringResource(R.string.app_name),
+                Modifier.size(72.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
             Text(stringResource(R.string.welcome_title), style = MaterialTheme.typography.headlineMedium)
             Text(stringResource(R.string.welcome_message), style = MaterialTheme.typography.bodyLarge)
             LinearProgressIndicator(progress = { (step + 1) / 5f }, modifier = Modifier.fillMaxWidth())
@@ -127,11 +152,28 @@ private fun TutorialScreen(state: PlannerUiState, onSkip: () -> Unit, onFinish: 
             Text(stringResource(tutorialTitleRes(step)), style = MaterialTheme.typography.titleLarge)
             Text(stringResource(tutorialTextRes(step)), style = MaterialTheme.typography.bodyLarge)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        // A stable footer above the navigation bar and the keyboard.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             TextButton(onClick = onSkip) { Text(stringResource(R.string.skip)) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (step > 0) OutlinedButton(onClick = { onStep(step - 1) }) { Icon(Icons.Default.ArrowBack, stringResource(R.string.back)); Text(stringResource(R.string.back)) }
-                Button(onClick = { if (step >= 4) onFinish() else onStep(step + 1) }) { Text(stringResource(if (step >= 4) R.string.finish else R.string.next)); Icon(Icons.Default.ArrowForward, stringResource(R.string.next)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (step > 0) {
+                    OutlinedButton(onClick = { onStep(step - 1) }) {
+                        Icon(Icons.Default.ArrowBack, stringResource(R.string.back))
+                        Text(stringResource(R.string.back))
+                    }
+                }
+                Button(onClick = { if (isLast) onFinish() else onStep(step + 1) }) {
+                    Text(stringResource(if (isLast) R.string.start else R.string.next))
+                    Icon(Icons.Default.ArrowForward, stringResource(R.string.next))
+                }
             }
         }
     }

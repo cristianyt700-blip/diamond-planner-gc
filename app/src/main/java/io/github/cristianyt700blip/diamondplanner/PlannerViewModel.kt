@@ -19,10 +19,15 @@ import io.github.cristianyt700blip.diamondplanner.domain.WeeklyCalculationMode
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyMissionSource
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyPvpSource
 import io.github.cristianyt700blip.diamondplanner.domain.CustomDailySource
+import io.github.cristianyt700blip.diamondplanner.domain.DailyMissionSource
 import io.github.cristianyt700blip.diamondplanner.domain.CustomWeeklySource
 import io.github.cristianyt700blip.diamondplanner.domain.CustomOneTimeSource
 import io.github.cristianyt700blip.diamondplanner.domain.AdvancedEventSource
 import io.github.cristianyt700blip.diamondplanner.domain.defaultLoginRewards
+import io.github.cristianyt700blip.diamondplanner.domain.DiamondStepErrors
+import io.github.cristianyt700blip.diamondplanner.domain.FlowStep
+import io.github.cristianyt700blip.diamondplanner.domain.PlannerDefaults
+import io.github.cristianyt700blip.diamondplanner.domain.validateDiamondStep
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -51,8 +56,16 @@ data class PlannerUiState(
     val tutorialCompleted: Boolean = false,
     val tutorialStep: Int = 0,
     val currentUpdatedAt: Instant? = null,
+    /** Position of the guided flow. Only the position is transient; the data itself lives here too. */
+    val flowStep: FlowStep = FlowStep.FIRST,
+    /** Validation messages stay hidden until the player asks to advance or to calculate. */
+    val showFlowErrors: Boolean = false,
 ) {
     val weeklyResetDay: DayOfWeek get() = (weeklyCalculationMode as? WeeklyCalculationMode.ResetDay)?.dayOfWeek ?: DayOfWeek.MONDAY
+
+    /** Errors of step 1, computed against today so a target date in the past is always rejected. */
+    fun diamondStepErrors(today: LocalDate = LocalDate.now()): DiamondStepErrors =
+        validateDiamondStep(currentDiamondsText, targetDiamondsText, targetDate, startDate, today)
 }
 
 class PlannerViewModel(private val repository: PlannerRepository) : ViewModel() {
@@ -137,6 +150,73 @@ class PlannerViewModel(private val repository: PlannerRepository) : ViewModel() 
 
     fun clearMessages() = _uiState.update { it.copy(errorMessage = null, statusMessage = null) }
 
+    // -----------------------------------------------------------------------
+    // Guided flow navigation
+    // -----------------------------------------------------------------------
+
+    /**
+     * Moving between steps never touches the form, so whatever the player typed survives going
+     * forward and backward. Only the position changes.
+     */
+    fun goToStep(step: FlowStep) = _uiState.update { it.copy(flowStep = step) }
+
+    /** Reveals the step 1 messages and stays put when something is wrong. */
+    fun requestNextStep() {
+        val state = _uiState.value
+        if (state.flowStep == FlowStep.DIAMONDS && state.diamondStepErrors().hasAny) {
+            _uiState.update { it.copy(showFlowErrors = true) }
+            return
+        }
+        val next = state.flowStep.number + 1
+        if (next > FlowStep.LAST.number) return
+        _uiState.update { it.copy(flowStep = FlowStep.fromNumber(next), showFlowErrors = false) }
+    }
+
+    fun requestPreviousStep() {
+        val previous = _uiState.value.flowStep.number - 1
+        if (previous < FlowStep.FIRST.number) return
+        _uiState.update { it.copy(flowStep = FlowStep.fromNumber(previous), showFlowErrors = false) }
+    }
+
+    /**
+     * Step 4 calculates on demand only. While step 1 still has errors the button is disabled, so a
+     * result can never be produced from a half filled form.
+     */
+    fun calculateFromReview() {
+        if (_uiState.value.diamondStepErrors().hasAny) {
+            _uiState.update { it.copy(showFlowErrors = true, flowStep = FlowStep.DIAMONDS) }
+            return
+        }
+        calculate(save = true)
+        _uiState.update { it.copy(flowStep = FlowStep.RESULT) }
+    }
+
+    fun revealFlowErrors() = _uiState.update { it.copy(showFlowErrors = true) }
+
+    /**
+     * Changes only the diamond amount of a source, keeping its identifier, its dates and its
+     * enabled flag. It is the operation behind the amount field of the flow cards, so editing a
+     * suggestion can never create a second copy of the source.
+     *
+     * The amount is kept in the state and persisted with the next calculation or save, so typing
+     * does not write to storage on every keystroke.
+     */
+    fun updateSourceAmount(sourceId: String, amount: Long) {
+        if (amount < 0L) return
+        editForm { copy(sources = sources.map { if (it.id == sourceId) it.withAmount(amount) else it }) }
+    }
+
+    /**
+     * Enables or disables a source by identifier, used by the switches of the flow cards.
+     *
+     * Switching off only excludes the source from the calculation: it stays stored, so switching it
+     * back on restores exactly the same values.
+     */
+    fun setSourceEnabledById(sourceId: String, enabled: Boolean) {
+        editForm { copy(sources = sources.map { if (it.id == sourceId) it.withEnabled(enabled) else it }) }
+        saveConfiguration()
+    }
+
     private fun saveProjection(input: CalculationInput, projection: Projection) {
         viewModelScope.launch {
             runCatching { repository.save(_uiState.value.toAppState(input, projection)) }
@@ -168,7 +248,7 @@ class PlannerViewModel(private val repository: PlannerRepository) : ViewModel() 
     private fun PlannerUiState.toAppState(input: CalculationInput, projection: Projection? = lastProjection) = PlannerAppState(input, projection, language, themeMode, tutorialCompleted, tutorialStep)
 
     private fun DiamondSource.withEnabled(enabled: Boolean): DiamondSource = when (this) {
-        is io.github.cristianyt700blip.diamondplanner.domain.DailyMissionSource -> copy(enabled = enabled)
+        is DailyMissionSource -> copy(enabled = enabled)
         is WeeklyMissionSource -> copy(enabled = enabled)
         is KnighthoodLoginSource -> copy(enabled = enabled)
         is WeeklyPvpSource -> copy(enabled = enabled)
@@ -180,6 +260,27 @@ class PlannerViewModel(private val repository: PlannerRepository) : ViewModel() 
         is CustomWeeklySource -> copy(enabled = enabled)
         is CustomOneTimeSource -> copy(enabled = enabled)
         is AdvancedEventSource -> copy(enabled = enabled)
+    }
+
+    /**
+     * Replaces only the diamond amount of a source.
+     *
+     * The login cycle keeps its own reward list, so its amount is the sum of the days and is
+     * recomputed instead of being overwritten; every other source stores a single amount.
+     */
+    private fun DiamondSource.withAmount(amount: Long): DiamondSource = when (this) {
+        is DailyMissionSource -> copy(amount = amount)
+        is WeeklyMissionSource -> copy(amount = amount)
+        is KnighthoodLoginSource -> copy(amount = amount)
+        is WeeklyPvpSource -> copy(amount = amount)
+        is LoginCycleSource -> copy(amount = amount)
+        is LoginRewardSource -> copy(amount = totalConfiguredAmount())
+        is SpecialLoginSource -> copy(amount = amount)
+        is OneTimeEventSource -> copy(amount = amount)
+        is CustomDailySource -> copy(amount = amount)
+        is CustomWeeklySource -> copy(amount = amount)
+        is CustomOneTimeSource -> copy(amount = amount)
+        is AdvancedEventSource -> copy(amount = amount)
     }
 
     private fun DiamondSource.isFinishedOn(today: LocalDate): Boolean = when (this) {
@@ -201,12 +302,12 @@ private fun mergePresets(current: List<DiamondSource>, start: LocalDate): List<D
     val result = current.toMutableList()
     val ids = current.map { it.id }.toMutableSet()
     val defaults = listOf(
-        io.github.cristianyt700blip.diamondplanner.domain.DailyMissionSource("daily_missions", amount = 4L),
-        WeeklyMissionSource("weekly_missions", amount = 4L),
-        KnighthoodLoginSource("knighthood_login", amount = 1L),
+        DailyMissionSource("daily_missions", amount = PlannerDefaults.DAILY_MISSION_AMOUNT),
+        WeeklyMissionSource("weekly_missions", amount = PlannerDefaults.WEEKLY_MISSION_AMOUNT),
+        KnighthoodLoginSource("knighthood_login", amount = PlannerDefaults.KNIGHTHOOD_LOGIN_AMOUNT),
         LoginRewardSource("standard_login_reward", startDate = start, rewards = defaultLoginRewards(), enabled = false),
         SpecialLoginSource("special_login", startDate = start),
-        WeeklyPvpSource("weekly_pvp", enabled = false),
+        WeeklyPvpSource("weekly_pvp", amount = PlannerDefaults.PVP_NORMAL_AMOUNT, enabled = false),
     )
     defaults.forEach { if (ids.add(it.id)) result += it }
     return result

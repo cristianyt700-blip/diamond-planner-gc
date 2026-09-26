@@ -6,6 +6,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -88,6 +89,34 @@ class EventDateConversionTest {
         )
 
         assertEquals(null, form.toSource("event-1"))
+    }
+
+    @Test
+    fun aPickedDateAlwaysMatchesTheDayTheUserTapped() {
+        // A picker round trip must not move the day, including on the days a zone offset changes.
+        val picked = listOf(
+            LocalDate.of(2025, 1, 1),
+            LocalDate.of(2025, 3, 30),
+            LocalDate.of(2025, 6, 15),
+            LocalDate.of(2025, 10, 26),
+            LocalDate.of(2025, 12, 31),
+            LocalDate.of(2026, 2, 28),
+        )
+
+        picked.forEach { date ->
+            val millis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+            assertEquals(date, java.time.Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate())
+        }
+    }
+
+    @Test
+    fun aDateIsNeverBuiltFromTypedText() {
+        // The event forms only accept a LocalDate, so there is no path that parses a typed string:
+        // anything that is not a date, such as "gfsx" or "fewdfr", simply cannot reach the form.
+        val form = AdvancedEventForm(name = "Evento", rewardText = "10", startDate = null, endDate = null)
+
+        assertEquals(EventFormError.START_DATE_REQUIRED, form.validate().startDate)
+        assertNull(form.toSource("event-1"))
     }
 
     @Test

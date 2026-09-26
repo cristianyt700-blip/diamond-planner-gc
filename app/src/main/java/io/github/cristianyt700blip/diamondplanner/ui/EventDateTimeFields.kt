@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -35,6 +37,9 @@ import java.util.Locale
 /**
  * Read only field that opens a calendar. The date is never typed by hand, so an invalid
  * format is impossible and the localized format of the selected language is always used.
+ *
+ * [selectableDates] can restrict the calendar, for example to keep a target date from being earlier
+ * than today. The field itself is a button, so it never opens the keyboard.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,6 +50,7 @@ fun DateField(
     modifier: Modifier = Modifier,
     supportingText: String? = null,
     isError: Boolean = false,
+    selectableDates: SelectableDates = DatePickerDefaults.AllDates,
 ) {
     var showPicker by remember { mutableStateOf(false) }
     Column(modifier) {
@@ -69,6 +75,7 @@ fun DateField(
         // day the user taps is exactly the LocalDate that reaches the form.
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = (date ?: LocalDate.now()).toEpochUtcMillis(),
+            selectableDates = selectableDates,
         )
         DatePickerDialog(
             onDismissRequest = { showPicker = false },
@@ -138,6 +145,29 @@ fun TimeField(
 @Composable
 private fun is24HourFormat(): Boolean =
     DateFormat.is24HourFormat(LocalContext.current)
+
+/**
+ * Blocks every day before [minimum], so an impossible target date cannot be picked at all.
+ * The comparison is done on the UTC day, matching the millis the picker works with.
+ */
+@Composable
+fun rememberSelectableDates(minimum: LocalDate? = null, maximum: LocalDate? = null): SelectableDates =
+    remember(minimum, maximum) {
+        object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                val day = java.time.Instant.ofEpochMilli(utcTimeMillis).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                if (minimum != null && day.isBefore(minimum)) return false
+                if (maximum != null && day.isAfter(maximum)) return false
+                return true
+            }
+
+            override fun isSelectableYear(year: Int): Boolean {
+                if (minimum != null && year < minimum.year) return false
+                if (maximum != null && year > maximum.year) return false
+                return true
+            }
+        }
+    }
 
 /** Localized time, for example "12:00 a. m." in Spanish and "12:00 AM" in English. */
 fun formatTime(time: LocalTime): String =

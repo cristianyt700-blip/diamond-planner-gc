@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -14,11 +16,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,6 +86,16 @@ fun EventsScreen(state: PlannerUiState, viewModel: PlannerViewModel) {
         item {
             Text(stringResource(R.string.events_extra), style = MaterialTheme.typography.headlineMedium)
             Text(stringResource(R.string.events_extra_help))
+        }
+        item {
+            // One visible entry point for a brand new event, next to the existing creation options.
+            Button(
+                onClick = { advancedDraft = AdvancedEventForm() },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Icon(Icons.Default.Add, stringResource(R.string.add))
+                Text(stringResource(R.string.add_event))
+            }
         }
         item {
             OutlinedEventButton(
@@ -437,7 +451,12 @@ private fun SimpleEventDialog(
         title = { Text(stringResource(R.string.event_simple)) },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                // Scrolls and stays clear of the keyboard, so no field is ever hidden.
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+                    .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedTextField(
@@ -515,9 +534,12 @@ private fun SimpleEventDialog(
  * Reset day and reset time are only asked when the chosen delivery type needs them, and both
  * dates are picked from a calendar. Saving with errors keeps the dialog open, and an edited
  * event keeps its stored identifier so no copy is created.
+ *
+ * Public so the guided flow can open the same editor from its event step.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AdvancedEventDialog(
+fun AdvancedEventDialog(
     initial: AdvancedEventForm = AdvancedEventForm(),
     editingId: String? = null,
     onDismiss: () -> Unit,
@@ -535,7 +557,13 @@ private fun AdvancedEventDialog(
         title = { Text(stringResource(R.string.create_advanced_event)) },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                // The form is taller than a small screen, so it scrolls and keeps clear of the
+                // keyboard and the navigation bar instead of hiding "Day 13" or the buttons.
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+                    .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(stringResource(R.string.advanced_event_help), style = MaterialTheme.typography.bodySmall)

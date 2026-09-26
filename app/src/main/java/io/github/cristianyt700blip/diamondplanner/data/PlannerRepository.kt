@@ -12,6 +12,8 @@ import io.github.cristianyt700blip.diamondplanner.domain.DailyMissionSource
 import io.github.cristianyt700blip.diamondplanner.domain.KnighthoodLoginSource
 import io.github.cristianyt700blip.diamondplanner.domain.LoginRewardSource
 import io.github.cristianyt700blip.diamondplanner.domain.SpecialLoginSource
+import io.github.cristianyt700blip.diamondplanner.domain.OneTimeEventSource
+import io.github.cristianyt700blip.diamondplanner.domain.PlannerDefaults
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyCalculationMode
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyMissionSource
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyPvpSource
@@ -106,13 +108,15 @@ private fun StoredPlannerState.toDomain(): PlannerAppState? {
 private fun migrateSources(stored: List<StoredSource>, start: LocalDate): List<io.github.cristianyt700blip.diamondplanner.domain.DiamondSource> {
     val existing = stored.mapNotNull { it.toDomain(start) }.distinctBy { it.id }
     val ids = existing.map { it.id }.toMutableSet()
+    // The regular PvP is a permanent source with a 50 diamond reward, and it is only appended when
+    // the player has never stored it, so a customized value is never overwritten.
     val defaults = listOf(
-        DailyMissionSource("daily_missions", amount = 4L),
-        WeeklyMissionSource("weekly_missions", amount = 4L),
-        KnighthoodLoginSource("knighthood_login", amount = 1L),
+        DailyMissionSource("daily_missions", amount = PlannerDefaults.DAILY_MISSION_AMOUNT),
+        WeeklyMissionSource("weekly_missions", amount = PlannerDefaults.WEEKLY_MISSION_AMOUNT),
+        KnighthoodLoginSource("knighthood_login", amount = PlannerDefaults.KNIGHTHOOD_LOGIN_AMOUNT),
         LoginRewardSource("standard_login_reward", startDate = start, rewards = defaultLoginRewards(), enabled = false),
         SpecialLoginSource("special_login", startDate = start),
-        WeeklyPvpSource("weekly_pvp", enabled = false),
+        WeeklyPvpSource("weekly_pvp", amount = PlannerDefaults.PVP_NORMAL_AMOUNT, enabled = false),
     )
     return existing + defaults.filter { ids.add(it.id) }
 }

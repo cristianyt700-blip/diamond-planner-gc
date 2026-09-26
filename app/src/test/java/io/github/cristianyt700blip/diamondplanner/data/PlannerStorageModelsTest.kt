@@ -223,4 +223,75 @@ class PlannerStorageModelsTest {
         )
         assertEquals(sources.size, sources.map { it.id }.distinct().size)
     }
+
+    @Test
+    fun theMigrationAppliesDefaultsOnlyToSourcesThePlayerNeverStored() {
+        // A player who customized the daily reward keeps it, while a brand new one gets the default.
+        val customized = listOf(DailyMissionSource("daily_missions", "Misiones", 9L))
+        val kept = migrateStoredSources(customized.map { it.toStored() }, start)
+
+        assertEquals(9L, kept.single { it.id == "daily_missions" }.amount)
+    }
+
+    @Test
+    fun theRegularPvpDefaultsToFiftyDiamondsForNewDataOnly() {
+        val fresh = migrateStoredSources(emptyList(), start).single { it.id == "weekly_pvp" } as WeeklyPvpSource
+        val customized = WeeklyPvpSource("weekly_pvp", "PvP normal", 12L, enabled = true)
+        val kept = migrateStoredSources(listOf(customized.toStored()), start).single { it.id == "weekly_pvp" }
+
+        assertEquals(50L, fresh.amount)
+        assertEquals(12L, kept.amount)
+        assertEquals(true, kept.enabled)
+    }
+
+    @Test
+    fun theMigrationIsIdempotentAndKeepsCustomEvents() {
+        val stored = listOf(
+            OneTimeEventSource("event-1", "Defensa de Liones", start.plusDays(2), 40L),
+            OneTimeEventSource("event-2", "Jefe Final", start.plusDays(5), 35L),
+        ).map { it.toStored() }
+
+        val once = migrateStoredSources(stored, start)
+        val twice = migrateStoredSources(once.map { it.toStored() }, start)
+
+        // Running the migration again changes nothing and duplicates nothing.
+        assertEquals(once.map { it.id }, twice.map { it.id })
+        assertEquals(once.map { it.toStored() }, twice.map { it.toStored() })
+        assertEquals(
+            listOf("event-1", "event-2"),
+            twice.filterIsInstance<OneTimeEventSource>().map { it.id },
+        )
+    }
+
+    @Test
+    fun editingAStoredEventUpdatesItInPlaceWithoutDuplicating() {
+        val stored = OneTimeEventSource("event-1", "Defensa de Liones", start.plusDays(2), 40L)
+        val edited = stored.toForm().copy(name = "Defensa de Liones II", rewardText = "55").toSource(stored.id)!!
+
+        // Editing keeps the same identifier, so the stored list still holds a single event.
+        val reloaded = migrateStoredSources(listOf(edited.toStored()), start)
+        val events = reloaded.filterIsInstance<OneTimeEventSource>()
+
+        assertEquals(1, events.size)
+        assertEquals("event-1", events.single().id)
+        assertEquals("Defensa de Liones II", events.single().name)
+        assertEquals(55L, events.single().amount)
+    }
+
+    @Test
+    fun theLoginCycleKeepsItsCustomDaysThroughTheMigration() {
+        val customized = LoginRewardSource(
+            id = "standard_login_reward",
+            startDate = start,
+            cycleDurationDays = 28,
+            rewards = listOf(RewardRule("login_day_3", 11L, 3), RewardRule("login_day_20", 4L, 20)),
+        )
+
+        val reloaded = migrateStoredSources(listOf(customized.toStored()), start)
+            .single { it.id == "standard_login_reward" } as LoginRewardSource
+
+        // Custom days are never replaced by the 2/6/9/13 default.
+        assertEquals(customized.rewards, reloaded.rewards)
+        assertEquals(28, reloaded.cycleDurationDays)
+    }
 }
