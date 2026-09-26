@@ -339,7 +339,9 @@ private fun mergePresets(current: List<DiamondSource>, start: LocalDate): List<D
         WeeklyMissionSource("weekly_missions", amount = PlannerDefaults.WEEKLY_MISSION_AMOUNT),
         KnighthoodLoginSource("knighthood_login", amount = PlannerDefaults.KNIGHTHOOD_LOGIN_AMOUNT),
         LoginRewardSource("standard_login_reward", startDate = start, rewards = defaultLoginRewards(), enabled = false),
-        SpecialLoginSource("special_login", startDate = start),
+        // The preset is explicitly off: it carries no reward yet, so it must not reach the review
+        // until the player gives it one and switches it on.
+        SpecialLoginSource("special_login", startDate = start, enabled = false),
         WeeklyPvpSource("weekly_pvp", amount = PlannerDefaults.PVP_NORMAL_AMOUNT, enabled = false),
     )
     defaults.forEach { if (ids.add(it.id)) result += it }

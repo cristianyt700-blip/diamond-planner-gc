@@ -115,7 +115,9 @@ private fun migrateSources(stored: List<StoredSource>, start: LocalDate): List<i
         WeeklyMissionSource("weekly_missions", amount = PlannerDefaults.WEEKLY_MISSION_AMOUNT),
         KnighthoodLoginSource("knighthood_login", amount = PlannerDefaults.KNIGHTHOOD_LOGIN_AMOUNT),
         LoginRewardSource("standard_login_reward", startDate = start, rewards = defaultLoginRewards(), enabled = false),
-        SpecialLoginSource("special_login", startDate = start),
+        // Shipped off, exactly like the login cycle and the regular PvP: a preset with no reward
+        // must not be counted, and the player is the one who switches it on.
+        SpecialLoginSource("special_login", startDate = start, enabled = false),
         WeeklyPvpSource("weekly_pvp", amount = PlannerDefaults.PVP_NORMAL_AMOUNT, enabled = false),
     )
     return existing + defaults.filter { ids.add(it.id) }

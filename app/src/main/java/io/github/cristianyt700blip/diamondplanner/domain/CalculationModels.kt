@@ -45,6 +45,13 @@ data class LoginRewardSource(
     }
 }
 
+/**
+ * A special login reward the player configured, either from the sources tab or from the flow.
+ *
+ * It ships enabled, like every other source a player fills in, so a reward that was given a real
+ * amount always reaches the calculator and the review. The presets installed by the app pass
+ * `enabled = false` explicitly, because an untouched preset has no reward to count yet.
+ */
 data class SpecialLoginSource(
     override val id: String,
     override val name: String = "",
@@ -57,7 +64,7 @@ data class SpecialLoginSource(
     val selectedWeekdays: Set<DayOfWeek> = emptySet(),
     val exactDates: List<LocalDate> = emptyList(),
     val rewards: List<RewardRule> = emptyList(),
-    override val enabled: Boolean = false,
+    override val enabled: Boolean = true,
     override val includeInCalculation: Boolean = true,
 ) : DiamondSource
 
