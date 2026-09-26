@@ -50,6 +50,7 @@ import io.github.cristianyt700blip.diamondplanner.domain.OneTimeEventSource
 import io.github.cristianyt700blip.diamondplanner.domain.OccurrenceForm
 import io.github.cristianyt700blip.diamondplanner.domain.PlannerDefaults
 import io.github.cristianyt700blip.diamondplanner.domain.ResultExplanation
+import io.github.cristianyt700blip.diamondplanner.domain.SpecialLoginSource
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyMissionSource
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyPvpSource
 import io.github.cristianyt700blip.diamondplanner.domain.breakdownRows
