@@ -1,12 +1,16 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="48dp"
-    android:height="48dp"
-    android:viewportWidth="48"
-    android:viewportHeight="48">
-    <path
-        android:fillColor="#006A6A"
-        android:pathData="M24,2L42,14L34,38L14,38L6,14L24,2ZM24,9L13,16L18,33L30,33L35,16L24,9Z" />
-    <path
-        android:fillColor="#4DDADA"
-        android:pathData="M24,9L35,16L30,33L24,33L18,16L24,9Z" />
-</vector>
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Fallback launcher icon for launchers that do not read the adaptive icon.
+
+    It uses the same dark blue plate and the same full brand logo as the adaptive icon, so the
+    identity is identical on every path. The PNG is reused whole and is never cropped.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/ic_launcher_background" />
+    <item
+        android:drawable="@drawable/liones_gem_tool_logo"
+        android:left="6dp"
+        android:top="6dp"
+        android:right="6dp"
+        android:bottom="6dp" />
+</layer-list>

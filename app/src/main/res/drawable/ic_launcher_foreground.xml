@@ -1,1 +1,18 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:fillColor="#006A6A" android:pathData="M54,16L88,38L75,82L33,82L20,38L54,16ZM54,30L34,43L42,70L66,70L74,43L54,30Z"/><path android:fillColor="#F0C34E" android:pathData="M54,30L74,43L66,70L54,70L42,43L54,30Z"/></vector>
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Liones Gem Tool launcher identity.
+
+    The background is a plain dark blue shape and the foreground is the full brand logo, scaled with
+    generous insets so the crown, the gold border and the wording all stay inside the 72dp safe zone
+    of the 108dp adaptive icon. That keeps the artwork readable under circular, square and rounded
+    masks, because every launcher crops from the same outer ring. The PNG itself is never cropped:
+    it is reused whole, here inside the app and in these resources.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:drawable="@drawable/liones_gem_tool_logo"
+        android:left="16dp"
+        android:top="16dp"
+        android:right="16dp"
+        android:bottom="16dp" />
+</layer-list>

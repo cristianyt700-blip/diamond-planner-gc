@@ -125,6 +125,21 @@ class GuidedFlowTest {
     }
 
     @Test
+    fun theLoginRewardAndTheSpecialLoginAreSplitAsPermanentSources() {
+        // They used to be in neither list, which is why step 4 silently dropped them.
+        val sources = listOf<DiamondSource>(
+            LoginRewardSource("standard_login_reward", startDate = today, rewards = defaultLoginRewards()),
+            SpecialLoginSource("special_login", amount = 5L, startDate = today),
+        )
+
+        assertEquals(
+            listOf("standard_login_reward", "special_login"),
+            sources.permanentSources().map { it.id },
+        )
+        assertTrue(sources.temporaryEvents().isEmpty())
+    }
+
+    @Test
     fun disabledSourcesAndEventsAreExcludedFromTheEnabledList() {
         val sources = listOf<DiamondSource>(
             DailyMissionSource("on", amount = 4L),

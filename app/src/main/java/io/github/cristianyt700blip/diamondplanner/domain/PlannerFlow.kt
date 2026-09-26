@@ -137,14 +137,24 @@ fun validateDiamondStep(
  *
  * The regular PvP is a permanent source: it is a repeatable income, never a dated event, so it must
  * never be listed as a temporary event.
+ *
+ * Every recurring source belongs here, including the login reward cycle, the special login and the
+ * legacy login cycle. They are repeatable incomes just like the daily missions, and a source that
+ * is in neither bucket would silently disappear from steps 2, 4 and 5.
  */
 fun isPermanentSource(source: DiamondSource): Boolean = when (source) {
     is DailyMissionSource, is WeeklyMissionSource, is KnighthoodLoginSource, is WeeklyPvpSource -> true
     is CustomDailySource, is CustomWeeklySource -> true
-    is LoginCycleSource, is LoginRewardSource, is SpecialLoginSource -> false
+    is LoginCycleSource, is LoginRewardSource, is SpecialLoginSource -> true
     is OneTimeEventSource, is AdvancedEventSource, is CustomOneTimeSource -> false
 }
 
+/**
+ * A dated or scheduled reward the player created from the events tab.
+ *
+ * Only the three event types qualify, so no permanent source is ever reclassified as an event and
+ * the two lists can never show the same entry twice.
+ */
 fun isTemporaryEvent(source: DiamondSource): Boolean = when (source) {
     is OneTimeEventSource, is AdvancedEventSource, is CustomOneTimeSource -> true
     else -> false
@@ -153,8 +163,61 @@ fun isTemporaryEvent(source: DiamondSource): Boolean = when (source) {
 fun List<DiamondSource>.permanentSources(): List<DiamondSource> = filter(::isPermanentSource)
 fun List<DiamondSource>.temporaryEvents(): List<DiamondSource> = filter(::isTemporaryEvent)
 
+/**
+ * The sources a source is allowed to hide from the review without being switched off, such as a
+ * custom source the player never gave a reward to.
+ */
+fun DiamondSource.isValidForCalculation(): Boolean = when (this) {
+    is LoginRewardSource -> cycleDurationDays > 0 && rewards.isNotEmpty() && rewards.all { it.dayOfCycle != null && it.dayOfCycle in 1..cycleDurationDays }
+    is SpecialLoginSource -> effectiveRewardAmount() > 0L
+    is DailyMissionSource, is WeeklyMissionSource, is KnighthoodLoginSource, is WeeklyPvpSource,
+    is LoginCycleSource, is OneTimeEventSource, is AdvancedEventSource,
+    is CustomDailySource, is CustomWeeklySource, is CustomOneTimeSource,
+    -> true
+}
+
+/** The reward a special login really pays: the sum of its rules, or its plain amount. */
+fun SpecialLoginSource.effectiveRewardAmount(): Long =
+    if (rewards.isEmpty()) amount else rewards.sumOf { it.amount }
+
+/** A source is either a permanent source or a temporary event, never both and never neither. */
+fun DiamondSource.isClassified(): Boolean = isPermanentSource(this) || isTemporaryEvent(this)
+
 /** Steps 4 and 5 never mention a source or an event the player switched off. */
 fun List<DiamondSource>.enabledOnly(): List<DiamondSource> = filter { it.enabled && it.includeInCalculation }
+
+/**
+ * The amount step 4 prints next to a source.
+ *
+ * The login reward stores the sum of its cycle days in `amount`, but the cycle can be edited from
+ * the sources tab without that field being rewritten, so the total is always recomputed from the
+ * days themselves. Every other source simply shows its own amount.
+ */
+fun DiamondSource.reviewAmount(): Long = when (this) {
+    is LoginRewardSource -> totalConfiguredAmount()
+    is SpecialLoginSource -> effectiveRewardAmount()
+    else -> amount
+}
+
+/**
+ * The complete list step 4 reviews: every enabled source, split into permanent sources and events.
+ *
+ * It is derived from the live view model state, so an edit made in the sources tab is already
+ * reflected here. The two lists are disjoint by construction, because [isPermanentSource] and
+ * [isTemporaryEvent] never accept the same type.
+ */
+fun List<DiamondSource>.reviewSources(): List<DiamondSource> = enabledOnly().permanentSources()
+
+fun List<DiamondSource>.reviewEvents(): List<DiamondSource> = enabledOnly().temporaryEvents()
+
+/**
+ * Enabled sources that cannot take part in the calculation as they are.
+ *
+ * Step 4 lists them anyway, with a message pointing at the sources tab, because a source the player
+ * switched on must never look like it was silently dropped.
+ */
+fun List<DiamondSource>.incompleteReviewSources(): List<DiamondSource> =
+    enabledOnly().filter { !it.isValidForCalculation() }
 
 // ---------------------------------------------------------------------------
 // Step 5: explaining the result

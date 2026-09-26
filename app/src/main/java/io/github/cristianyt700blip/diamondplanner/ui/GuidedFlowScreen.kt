@@ -45,14 +45,21 @@ import io.github.cristianyt700blip.diamondplanner.domain.DiamondSource
 import io.github.cristianyt700blip.diamondplanner.domain.EventTemplateId
 import io.github.cristianyt700blip.diamondplanner.domain.FlowStep
 import io.github.cristianyt700blip.diamondplanner.domain.KnighthoodLoginSource
+import io.github.cristianyt700blip.diamondplanner.domain.LoginRewardSource
 import io.github.cristianyt700blip.diamondplanner.domain.OneTimeEventSource
 import io.github.cristianyt700blip.diamondplanner.domain.OccurrenceForm
 import io.github.cristianyt700blip.diamondplanner.domain.PlannerDefaults
 import io.github.cristianyt700blip.diamondplanner.domain.ResultExplanation
+import io.github.cristianyt700blip.diamondplanner.domain.WeeklyMissionSource
+import io.github.cristianyt700blip.diamondplanner.domain.WeeklyPvpSource
 import io.github.cristianyt700blip.diamondplanner.domain.breakdownRows
 import io.github.cristianyt700blip.diamondplanner.domain.eventTemplates
 import io.github.cristianyt700blip.diamondplanner.domain.explain
+import io.github.cristianyt700blip.diamondplanner.domain.incompleteReviewSources
 import io.github.cristianyt700blip.diamondplanner.domain.permanentSources
+import io.github.cristianyt700blip.diamondplanner.domain.reviewAmount
+import io.github.cristianyt700blip.diamondplanner.domain.reviewEvents
+import io.github.cristianyt700blip.diamondplanner.domain.reviewSources
 import io.github.cristianyt700blip.diamondplanner.domain.temporaryEvents
 import io.github.cristianyt700blip.diamondplanner.domain.toForm
 import java.time.LocalDate
@@ -298,25 +305,36 @@ private fun LazyListScope.stepTwo(
 /** Short, plain description of when the reward arrives. */
 @Composable
 private fun permanentSourceDescription(source: DiamondSource): String = stringResource(
-    when (source.id) {
-        "daily_missions" -> R.string.flow_source_daily_help
-        "weekly_missions" -> R.string.flow_source_weekly_help
-        "knighthood_login" -> R.string.flow_source_knighthood_help
-        "weekly_pvp" -> R.string.flow_source_pvp_help
+    when (source) {
+        is DailyMissionSource -> R.string.flow_source_daily_help
+        is WeeklyMissionSource -> R.string.flow_source_weekly_help
+        is KnighthoodLoginSource -> R.string.flow_source_knighthood_help
+        is WeeklyPvpSource -> R.string.flow_source_pvp_help
+        is LoginRewardSource -> R.string.flow_source_login_reward_help
+        is SpecialLoginSource -> R.string.flow_source_special_login_help
         else -> R.string.flow_source_custom_help
     },
 )
 
 /** The frequency is stated in words so it never has to be guessed from the amount. */
 @Composable
-private fun permanentSourceFrequency(source: DiamondSource): String = stringResource(
-    when (source) {
-        is DailyMissionSource -> R.string.flow_frequency_daily
-        is CustomDailySource -> R.string.flow_frequency_daily
-        is KnighthoodLoginSource -> R.string.flow_frequency_daily
-        else -> R.string.flow_frequency_weekly
-    },
-)
+private fun permanentSourceFrequency(source: DiamondSource): String = when (source) {
+    is DailyMissionSource, is CustomDailySource, is KnighthoodLoginSource ->
+        stringResource(R.string.flow_frequency_daily)
+    is LoginRewardSource -> stringResource(R.string.flow_frequency_cycle, source.cycleDurationDays)
+    else -> stringResource(R.string.flow_frequency_weekly)
+}
+
+/**
+ * A source whose amount is decided by its own editor rather than by a single number.
+ *
+ * The login reward total is the sum of its cycle days, so typing a number here would be a lie; the
+ * card shows the real total and points at the sources tab instead.
+ */
+private fun hasSingleEditableAmount(source: DiamondSource): Boolean = when (source) {
+    is LoginRewardSource -> false
+    else -> true
+}
 
 /**
  * One compact source card: name, when it pays, an on/off switch, the editable amount and the
@@ -345,19 +363,28 @@ private fun SourceConfigCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { text ->
-                        val digits = text.filter(Char::isDigit)
-                        amountText = digits
-                        // An empty field is momentarily invalid, so nothing is stored until it parses.
-                        digits.toLongOrNull()?.let(onAmountChange)
-                    },
-                    label = { Text(stringResource(R.string.flow_amount_label)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
+                if (hasSingleEditableAmount(source)) {
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = { text ->
+                            val digits = text.filter(Char::isDigit)
+                            amountText = digits
+                            // An empty field is momentarily invalid, so nothing is stored until it parses.
+                            digits.toLongOrNull()?.let(onAmountChange)
+                        },
+                        label = { Text(stringResource(R.string.flow_amount_label)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    // The cycle total is derived from the reward days, so it is shown, never typed.
+                    Text(
+                        text = stringResource(R.string.flow_amount_cycle, formatNumber(source.reviewAmount())),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 Text(
                     text = stringResource(
                         if (source.enabled) R.string.enabled else R.string.disabled,
@@ -509,8 +536,11 @@ private fun LazyListScope.stepFour(
     viewModel: PlannerViewModel,
 ) {
     val hasErrors = state.diamondStepErrors().hasAny
-    // Only what the player switched on takes part, so the summary never lists a disabled source.
-    val active = state.sources.filter { it.enabled && it.includeInCalculation }
+    // Derived from the live state, so a source edited in the Fuentes tab is already listed here, and
+    // the two lists are disjoint: a permanent source is never repeated as an event.
+    val activeSources = state.sources.reviewSources()
+    val activeEvents = state.sources.reviewEvents()
+    val incomplete = state.sources.incompleteReviewSources()
 
     item {
         SummaryCard(
@@ -529,11 +559,11 @@ private fun LazyListScope.stepFour(
     item {
         SummaryCard(
             title = stringResource(R.string.flow_review_sources),
-            lines = active.permanentSources().map { source ->
+            lines = activeSources.map { source ->
                 stringResource(
                     R.string.flow_review_line,
                     localizedSourceName(source),
-                    formatNumber(source.amount),
+                    formatNumber(source.reviewAmount()),
                 )
             }.ifEmpty { listOf(stringResource(R.string.flow_none_enabled)) },
         )
@@ -541,14 +571,43 @@ private fun LazyListScope.stepFour(
     item {
         SummaryCard(
             title = stringResource(R.string.flow_review_events),
-            lines = active.temporaryEvents().map { source ->
+            lines = activeEvents.map { source ->
                 stringResource(
                     R.string.flow_review_line,
                     localizedSourceName(source),
-                    formatNumber(source.amount),
+                    formatNumber(source.reviewAmount()),
                 )
             }.ifEmpty { listOf(stringResource(R.string.flow_none_enabled)) },
         )
+    }
+    // A source that is switched on but not usable yet is still named, so it never looks dropped.
+    if (incomplete.isNotEmpty()) {
+        item {
+            Card(
+                Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        stringResource(R.string.flow_review_issue_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    incomplete.forEach { source ->
+                        Text(
+                            stringResource(
+                                if (source is LoginRewardSource) {
+                                    R.string.flow_login_reward_incomplete
+                                } else {
+                                    R.string.flow_special_login_incomplete
+                                },
+                                localizedSourceName(source),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+        }
     }
     item {
         Button(

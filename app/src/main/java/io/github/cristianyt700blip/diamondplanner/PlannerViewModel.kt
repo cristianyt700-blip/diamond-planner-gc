@@ -34,6 +34,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -76,6 +77,35 @@ class PlannerViewModel(private val repository: PlannerRepository) : ViewModel() 
         viewModelScope.launch {
             repository.state.collect { persisted ->
                 _uiState.update { current -> if (current.isLoading) persisted.toUiState() else current }
+            }
+        }
+    }
+
+    /**
+     * Re-reads the stored configuration and adopts it, so the guided flow always works with the
+     * latest data instead of the snapshot taken when the app was opened.
+     *
+     * The two amounts the player may be typing are deliberately left untouched, because switching
+     * tabs must never discard an unfinished answer. Nothing is reset, restored or re-enabled here:
+     * a source the player switched off stays off. The saved projection is re-read together with the
+     * sources and marked stale when it no longer matches, so a result built from the previous
+     * configuration is never presented as current.
+     */
+    fun refreshFromRepository() {
+        viewModelScope.launch {
+            val persisted = repository.state.first()
+            _uiState.update { current ->
+                if (current.isLoading) return@update current
+                current.copy(
+                    sources = mergePresets(persisted.input.sources, persisted.input.startDate),
+                    startDate = persisted.input.startDate,
+                    targetDate = persisted.input.targetDate,
+                    includeStartDate = persisted.input.includeStartDate,
+                    weeklyCalculationMode = persisted.input.weeklyCalculationMode,
+                    lastProjection = persisted.lastProjection,
+                    isProjectionStale = current.lastProjection != persisted.lastProjection,
+                    isLoading = false,
+                )
             }
         }
     }

@@ -4,7 +4,11 @@ import io.github.cristianyt700blip.diamondplanner.data.PlannerAppState
 import io.github.cristianyt700blip.diamondplanner.data.PlannerRepository
 import io.github.cristianyt700blip.diamondplanner.domain.CalculationInput
 import io.github.cristianyt700blip.diamondplanner.domain.DailyMissionSource
+import io.github.cristianyt700blip.diamondplanner.domain.DiamondSource
 import io.github.cristianyt700blip.diamondplanner.domain.FlowStep
+import io.github.cristianyt700blip.diamondplanner.domain.SpecialLoginSource
+import io.github.cristianyt700blip.diamondplanner.domain.reviewAmount
+import io.github.cristianyt700blip.diamondplanner.domain.reviewSources
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -147,6 +151,57 @@ class PlannerViewModelTest {
 
         assertEquals(before, viewModel.uiState.value.sources.single { it.id == "daily_missions" }.amount)
     }
+
+    @Test
+    fun theFlowPicksUpASourceEditedOutsideIt() = runTest(dispatcher) {
+        val repository = FakeRepositoryWithSources()
+        val viewModel = PlannerViewModel(repository)
+        advanceUntilIdle()
+
+        // The player edits the source from the Fuentes tab and comes back to Calcular.
+        repository.replaceSources(
+            listOf(
+                DailyMissionSource("daily_missions", amount = 11L),
+                SpecialLoginSource("special_login", amount = 7L, startDate = LocalDate.now()),
+            ),
+        )
+        viewModel.refreshFromRepository()
+        advanceUntilIdle()
+
+        val reviewed = viewModel.uiState.value.sources.reviewSources().map { it.id }
+        assertEquals(listOf("daily_missions", "special_login"), reviewed)
+        assertEquals(11L, viewModel.uiState.value.sources.reviewSources().first().reviewAmount())
+    }
+
+    @Test
+    fun refreshingKeepsWhatThePlayerIsTypingAndNeverResetsASource() = runTest(dispatcher) {
+        val repository = FakeRepositoryWithSources()
+        val viewModel = PlannerViewModel(repository)
+        advanceUntilIdle()
+        viewModel.updateCurrentDiamonds("750")
+        viewModel.setSourceEnabledById("daily_missions", false)
+
+        viewModel.refreshFromRepository()
+        advanceUntilIdle()
+
+        // The unfinished answer survives, and no source is switched back on or deleted.
+        assertEquals("750", viewModel.uiState.value.currentDiamondsText)
+        assertEquals(false, viewModel.uiState.value.sources.single { it.id == "daily_missions" }.enabled)
+    }
+
+    @Test
+    fun aSourceDisabledInTheFlowIsSavedAndStaysDisabledOnTheNextRead() = runTest(dispatcher) {
+        val repository = FakeRepositoryWithSources()
+        val viewModel = PlannerViewModel(repository)
+        advanceUntilIdle()
+
+        viewModel.setSourceEnabledById("daily_missions", false)
+        viewModel.saveConfiguration()
+        viewModel.refreshFromRepository()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.sources.reviewSources().isEmpty())
+    }
 }
 
 private class FakePlannerRepository : PlannerRepository {
@@ -187,5 +242,12 @@ private class FakeRepositoryWithSources : PlannerRepository {
 
     override suspend fun save(state: PlannerAppState) {
         stateFlow.value = state
+    }
+
+    /** Simulates an edit made outside the guided flow, as the Fuentes tab does. */
+    fun replaceSources(sources: List<DiamondSource>) {
+        stateFlow.value = stateFlow.value.copy(
+            input = stateFlow.value.input.copy(sources = sources),
+        )
     }
 }

@@ -6,11 +6,13 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -19,6 +21,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -30,6 +33,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
@@ -47,6 +52,9 @@ private const val FACEBOOK_URL =
 /**
  * Opens the community page outside the app, letting the Facebook app handle it when
  * installed and falling back to the default browser. No WebView and no network permission.
+ *
+ * Both the activity start and the package lookup are guarded: on a device with no browser and no
+ * Facebook app the player only sees a short message instead of the app closing.
  */
 private fun openFacebook(context: Context) {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(FACEBOOK_URL))
@@ -55,6 +63,9 @@ private fun openFacebook(context: Context) {
     try {
         context.startActivity(intent)
     } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, R.string.open_facebook_unavailable, Toast.LENGTH_SHORT).show()
+    } catch (_: SecurityException) {
+        // A restricted profile can refuse the intent; the app must stay open either way.
         Toast.makeText(context, R.string.open_facebook_unavailable, Toast.LENGTH_SHORT).show()
     }
 }
@@ -118,14 +129,13 @@ fun SettingsScreen(state: PlannerUiState, viewModel: PlannerViewModel, context: 
         }
 
         SettingsCard(stringResource(R.string.tutorial)) {
+            // A single entry point. Both buttons used to call the same restart, so the redundant
+            // "Restablecer consejos" copy was removed together with its string; the kept button
+            // still opens the tutorial from the first step, because restartTutorial resets the step.
             Button(
                 onClick = { viewModel.restartTutorial() },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.view_tutorial_again)) }
-            Button(
-                onClick = { viewModel.restartTutorial() },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.reset_tips)) }
         }
 
         SettingsCard(stringResource(R.string.data)) {
@@ -145,11 +155,30 @@ fun SettingsScreen(state: PlannerUiState, viewModel: PlannerViewModel, context: 
 
         SettingsCard(stringResource(R.string.about)) {
             Text(stringResource(R.string.about_text), style = MaterialTheme.typography.bodyMedium)
+            // The brand logo, at its natural square ratio, centred and never behind text.
+            Image(
+                painter = painterResource(R.drawable.liones_gem_tool_logo),
+                contentDescription = stringResource(R.string.logo_content_description),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .size(96.dp)
+                    .align(Alignment.CenterHorizontally),
+            )
+            // A real gap plus a rule, so the button is never glued to the legal notice.
+            HorizontalDivider(
+                modifier = Modifier.padding(top = 8.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
             Button(
                 onClick = { openFacebook(context) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             ) { Text(stringResource(R.string.open_facebook)) }
-            Text(stringResource(R.string.community_name), style = MaterialTheme.typography.bodySmall)
+            Text(
+                text = stringResource(R.string.community_name),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
         }
     }
 

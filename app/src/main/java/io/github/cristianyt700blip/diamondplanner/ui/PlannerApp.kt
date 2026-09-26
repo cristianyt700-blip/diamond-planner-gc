@@ -3,6 +3,7 @@ package io.github.cristianyt700blip.diamondplanner.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
-import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
@@ -49,7 +49,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.cristianyt700blip.diamondplanner.PlannerUiState
@@ -88,6 +90,12 @@ fun PlannerApp(viewModel: PlannerViewModel) {
     LaunchedEffect(state.errorMessage, state.statusMessage) {
         val key = state.errorMessage ?: state.statusMessage ?: return@LaunchedEffect
         snackbar.showSnackbar(context.messageFor(key))
+    }
+
+    // Entering the Calculate tab re-reads the stored configuration, so the flow never works with the
+    // snapshot taken when the app was opened and an edit made in Fuentes is always picked up.
+    LaunchedEffect(destination) {
+        if (destination == Destination.FLOW) viewModel.refreshFromRepository()
     }
 
     if (showTutorial) {
@@ -139,11 +147,14 @@ private fun TutorialScreen(state: PlannerUiState, onSkip: () -> Unit, onFinish: 
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Icon(
-                Icons.Default.Diamond,
-                stringResource(R.string.app_name),
-                Modifier.size(72.dp),
-                tint = MaterialTheme.colorScheme.primary,
+            // The brand logo, at its natural square ratio, before the title and never behind text.
+            Image(
+                painter = painterResource(R.drawable.liones_gem_tool_logo),
+                contentDescription = stringResource(R.string.logo_content_description),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .size(120.dp)
+                    .align(Alignment.CenterHorizontally),
             )
             Text(stringResource(R.string.welcome_title), style = MaterialTheme.typography.headlineMedium)
             Text(stringResource(R.string.welcome_message), style = MaterialTheme.typography.bodyLarge)
