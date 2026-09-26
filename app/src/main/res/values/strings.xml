@@ -96,7 +96,6 @@
     <string name="flow_my_events">Tus eventos</string>
     <string name="flow_event_date">Fecha: %1$s</string>
     <string name="add_event">+ Añadir evento</string>
-    <string name="add">Añadir</string>
     <string name="end_date_optional">Opcional: elige una fecha de finalización.</string>
     <string name="flow_review_diamonds">Tus diamantes</string>
     <string name="flow_review_current">Diamantes actuales: %1$s</string>
