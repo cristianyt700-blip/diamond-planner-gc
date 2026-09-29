@@ -151,4 +151,72 @@
     <string name="cycle_amount_required">Introduce la recompensa del día.</string>
     <string name="cycle_amount_number">Introduce un número entero.</string>
     <string name="cycle_amount_negative">La recompensa no puede ser negativa.</string>
+
+    <!-- Modernización visual -->
+    <string name="group_pvp">PvP</string>
+    <string name="group_missions">Misiones</string>
+    <string name="group_login">Login y accesos</string>
+    <string name="group_weekly">Semanales</string>
+    <string name="group_events_other">Eventos y otras fuentes</string>
+    <string name="result_section_sources">Fuentes permanentes</string>
+    <string name="result_section_events">Eventos</string>
+    <string name="result_section_login">Recompensas de acceso</string>
+    <string name="flow_step_1_explain">Calcularemos cuántos diamantes tendrás en la fecha objetivo sumando tus fuentes y eventos activos a tu saldo actual.</string>
+    <string name="flow_continue">Continuar</string>
+    <string name="flow_edit_step">Editar</string>
+    <string name="flow_event_period">%1$s → %2$s</string>
+    <string name="result_section_empty">Sin aportes en este periodo.</string>
+    <string name="result_copy">Copiar resumen</string>
+    <string name="result_share">Compartir</string>
+    <string name="result_copied">Resumen copiado</string>
+    <string name="result_new_calculation">Nuevo cálculo</string>
+    <string name="unofficial_badge">Aplicación no oficial</string>
+    <!-- Pantallas modernizadas -->
+    <string name="state_expanded">Desplegado</string>
+    <string name="state_collapsed">Plegado</string>
+    <string name="source_amount_frequency">%1$s · %2$s</string>
+    <string name="source_preconfigured">Preconfigurada</string>
+    <string name="source_custom">Personalizada</string>
+    <string name="flow_more_options">Editar cantidad</string>
+    <string name="flow_less_options">Ocultar opciones</string>
+    <string name="flow_events_empty_title">Todavía no hay eventos</string>
+    <string name="flow_events_empty_text">Añade un evento o usa una sugerencia para incluir recompensas temporales en el cálculo.</string>
+    <string name="flow_suggested_title">Eventos sugeridos</string>
+    <string name="flow_review_login">Recompensas de acceso activas</string>
+    <string name="result_new_calculation_note">«Nuevo cálculo» vuelve al paso 1 conservando tus fuentes, eventos y cantidades guardadas.</string>
+    <string name="result_warnings_title">Advertencias y fuentes excluidas</string>
+    <string name="result_no_rewards_line">«%1$s» está activada pero no entrega diamantes en este periodo.</string>
+    <string name="result_disabled_line">«%1$s» está desactivada y no se incluye.</string>
+    <string name="result_actions_title">Compartir y modificar</string>
+    <string name="result_modify">Modificar datos</string>
+    <string name="result_share_unavailable">No hay ninguna aplicación para compartir.</string>
+    <string name="result_projected_total">Total proyectado</string>
+    <string name="result_until_date">Estimación hasta el %1$s</string>
+    <string name="result_percent">%1$s %%</string>
+    <string name="result_reached_chip">Objetivo alcanzado</string>
+    <string name="result_missing_chip">Faltan %1$s diamantes</string>
+    <string name="result_days_included">Días incluidos</string>
+    <string name="result_daily_average">Promedio diario</string>
+    <string name="result_surplus">Excedente</string>
+    <string name="result_remaining">Diferencia restante</string>
+    <string name="result_summary_title">%1$s · Resumen de diamantes</string>
+    <string name="result_summary_until">Fecha final: %1$s</string>
+    <string name="result_summary_current">Diamantes actuales: %1$s</string>
+    <string name="result_summary_gains">Se obtendrán: +%1$s</string>
+    <string name="result_summary_total">Total proyectado: %1$s</string>
+    <string name="result_summary_days">Días incluidos: %1$s</string>
+    <string name="result_summary_average">Promedio diario: %1$s</string>
+    <string name="result_summary_goal">Objetivo: %1$s</string>
+    <string name="result_summary_section">%1$s: +%2$s</string>
+    <string name="result_summary_row">• %1$s: +%2$s</string>
+    <string name="result_summary_disclaimer">Estimación de una herramienta no oficial. Las recompensas pueden cambiar.</string>
+    <string name="offline_badge">Sin conexión y privado</string>
+    <string name="about_version">Versión %1$s</string>
+    <string name="settings_data_help">Tus datos se guardan solo en este dispositivo. Estas acciones piden confirmación.</string>
+    <string name="sources_screen_help">Activa, edita o añade las fuentes que quieras incluir en el cálculo.</string>
+    <string name="sources_empty_title">No hay fuentes</string>
+    <string name="sources_empty_text">Restaura las fuentes preconfiguradas desde Ajustes o añade una personalizada.</string>
+    <string name="events_create_options">Otras formas de crear un evento</string>
+    <plurals name="sources_count"><item quantity="one">%d fuente</item><item quantity="many">%d fuentes</item><item quantity="other">%d fuentes</item></plurals>
+    <plurals name="events_count"><item quantity="one">%d evento</item><item quantity="many">%d eventos</item><item quantity="other">%d eventos</item></plurals>
 </resources>

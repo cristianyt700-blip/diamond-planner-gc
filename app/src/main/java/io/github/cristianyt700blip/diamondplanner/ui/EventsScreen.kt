@@ -49,7 +49,6 @@ import io.github.cristianyt700blip.diamondplanner.domain.AdvancedEventForm
 import io.github.cristianyt700blip.diamondplanner.domain.AdvancedEventSource
 import io.github.cristianyt700blip.diamondplanner.domain.EventCategory
 import io.github.cristianyt700blip.diamondplanner.domain.EventFormError
-import io.github.cristianyt700blip.diamondplanner.domain.EventStatus
 import io.github.cristianyt700blip.diamondplanner.domain.EventTemplate
 import io.github.cristianyt700blip.diamondplanner.domain.EventTemplateId
 import io.github.cristianyt700blip.diamondplanner.domain.OneTimeEventSource
@@ -59,6 +58,26 @@ import io.github.cristianyt700blip.diamondplanner.domain.availableRecurrences
 import io.github.cristianyt700blip.diamondplanner.domain.eventTemplates
 import io.github.cristianyt700blip.diamondplanner.domain.rewardInputFilter
 import io.github.cristianyt700blip.diamondplanner.domain.toForm
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.filled.EventBusy
+import androidx.compose.material.icons.filled.Tune
+import io.github.cristianyt700blip.diamondplanner.domain.DiamondSource
+import io.github.cristianyt700blip.diamondplanner.domain.eventEndDate
+import io.github.cristianyt700blip.diamondplanner.domain.eventStartDate
+import io.github.cristianyt700blip.diamondplanner.domain.eventStatusOn
+import io.github.cristianyt700blip.diamondplanner.domain.icon
+import io.github.cristianyt700blip.diamondplanner.ui.components.BrandCard
+import io.github.cristianyt700blip.diamondplanner.ui.components.EmptyState
+import io.github.cristianyt700blip.diamondplanner.ui.components.IconBadge
+import io.github.cristianyt700blip.diamondplanner.ui.components.MessageBanner
+import io.github.cristianyt700blip.diamondplanner.ui.components.PrimaryButton
+import io.github.cristianyt700blip.diamondplanner.ui.components.QuietButton
+import io.github.cristianyt700blip.diamondplanner.ui.components.SectionHeader
+import io.github.cristianyt700blip.diamondplanner.ui.components.StatusChip
+import io.github.cristianyt700blip.diamondplanner.ui.components.Tone
+import io.github.cristianyt700blip.diamondplanner.ui.components.vector
+import io.github.cristianyt700blip.diamondplanner.ui.theme.LocalBrandColors
+import io.github.cristianyt700blip.diamondplanner.ui.theme.Spacing
 import java.time.DayOfWeek as JavaDayOfWeek
 import java.time.LocalDate
 import java.time.format.TextStyle
@@ -80,57 +99,76 @@ fun EventsScreen(state: PlannerUiState, viewModel: PlannerViewModel) {
 
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(horizontal = Spacing.screen, vertical = Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        item {
-            Text(stringResource(R.string.events_extra), style = MaterialTheme.typography.headlineMedium)
-            Text(stringResource(R.string.events_extra_help))
-        }
-        item {
-            // One visible entry point for a brand new event, next to the existing creation options.
-            Button(
-                onClick = { advancedDraft = AdvancedEventForm() },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Icon(Icons.Default.Add, stringResource(R.string.add))
-                Text(stringResource(R.string.add_event))
+        item(key = "title") {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text(stringResource(R.string.events_extra), style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    stringResource(R.string.events_extra_help),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
-        item {
-            OutlinedEventButton(
-                label = stringResource(R.string.event_simple),
-                onClick = { showSimple = true },
-            )
-        }
-        item {
-            OutlinedEventButton(
-                label = stringResource(R.string.create_advanced_event),
+        item(key = "add") {
+            // One visible entry point for a brand new event, next to the existing creation options.
+            PrimaryButton(
+                text = stringResource(R.string.add_event),
                 onClick = { advancedDraft = AdvancedEventForm() },
+                icon = Icons.Default.Add,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
-        item {
-            OutlinedEventButton(
-                label = stringResource(R.string.event_templates),
-                onClick = { showTemplates = true },
-            )
+        item(key = "options") {
+            BrandCard(tone = Tone.MUTED) {
+                SectionHeader(title = stringResource(R.string.events_create_options), icon = Icons.Default.Tune)
+                OutlinedEventButton(
+                    label = stringResource(R.string.event_simple),
+                    onClick = { showSimple = true },
+                )
+                OutlinedEventButton(
+                    label = stringResource(R.string.create_advanced_event),
+                    onClick = { advancedDraft = AdvancedEventForm() },
+                )
+                OutlinedEventButton(
+                    label = stringResource(R.string.event_templates),
+                    onClick = { showTemplates = true },
+                )
+            }
         }
-        item { Text(stringResource(R.string.server_time_help), style = MaterialTheme.typography.bodySmall) }
+        item(key = "serverTime") {
+            MessageBanner(message = stringResource(R.string.server_time_help), tone = Tone.INFO)
+        }
         if (simpleEvents.isEmpty() && advancedEvents.isEmpty()) {
-            item { Text(stringResource(R.string.no_events)) }
+            item(key = "empty") {
+                EmptyState(
+                    icon = Icons.Default.EventBusy,
+                    title = stringResource(R.string.flow_events_empty_title),
+                    message = stringResource(R.string.no_events),
+                    modifier = Modifier.animateItem(),
+                )
+            }
         }
         items(simpleEvents, key = { it.id }) { event ->
-            SimpleEventCard(
+            EventListCard(
                 event = event,
+                title = event.name.ifBlank { stringResource(R.string.event_simple) },
+                kind = stringResource(R.string.event_simple),
                 onEdit = { editingSimple = event },
                 onDelete = { deleting = event },
+                modifier = Modifier.animateItem(),
             )
         }
         items(advancedEvents, key = { it.id }) { event ->
-            AdvancedEventCard(
+            EventListCard(
                 event = event,
+                title = event.name,
+                kind = stringResource(R.string.advanced_event),
                 onEdit = { editingAdvanced = event },
                 onDelete = { deletingAdvanced = event },
+                modifier = Modifier.animateItem(),
             )
         }
     }
@@ -262,86 +300,70 @@ private fun errorMessageRes(error: EventFormError): Int = when (error) {
     EventFormError.EXACT_DATES_REQUIRED -> R.string.exact_dates_required
 }
 
+/**
+ * One stored event: name, type, reward in gold, readable period and a status chip that pairs an
+ * icon with a word. Edit and Delete stay visible but low emphasis.
+ */
 @Composable
-private fun SimpleEventCard(
-    event: OneTimeEventSource,
+private fun EventListCard(
+    event: DiamondSource,
+    title: String,
+    kind: String,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Card(Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    event.name.ifBlank { stringResource(R.string.event_simple) },
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(stringResource(R.string.event_amount_date, formatNumber(event.amount), formatDate(event.date)))
-                Text(eventStatus(event), style = MaterialTheme.typography.bodySmall)
+    val status = event.eventStatusOn(LocalDate.now())
+    val start = event.eventStartDate()
+    val end = event.eventEndDate()
+    BrandCard(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            IconBadge(event.icon().vector(), tone = if (event.enabled) Tone.GOLD else Tone.MUTED)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(kind, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
-            IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, stringResource(R.string.edit)) }
-            IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, stringResource(R.string.delete)) }
-        }
-    }
-}
-
-@Composable
-private fun AdvancedEventCard(
-    event: AdvancedEventSource,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(event.name, style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.advanced_event), color = MaterialTheme.colorScheme.primary)
             Text(
-                stringResource(
-                    R.string.event_amount_date,
-                    formatNumber(event.amount),
-                    formatDate(event.startDateTime.toLocalDate()),
-                ),
+                stringResource(R.string.flow_value_diamonds, formatNumber(event.amount)),
+                style = MaterialTheme.typography.titleMedium,
+                color = LocalBrandColors.current.gold,
             )
-            Text(stringResource(R.string.server_time_help), style = MaterialTheme.typography.bodySmall)
-            Row {
-                IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, stringResource(R.string.edit)) }
-                IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, stringResource(R.string.delete)) }
-            }
+        }
+        if (start != null) {
+            Text(
+                if (end != null && end != start) {
+                    stringResource(R.string.flow_event_period, formatDate(start), formatDate(end))
+                } else {
+                    stringResource(R.string.flow_event_date, formatDate(start))
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (event is AdvancedEventSource) {
+            Text(
+                stringResource(R.string.flow_frequency_label, sourceFrequency(event)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            StatusChip(eventStatusLabel(status), tone = eventStatusTone(status), icon = eventStatusIcon(status))
+            Spacer(Modifier.weight(1f))
+            QuietButton(stringResource(R.string.edit), onEdit, icon = Icons.Default.Edit)
+            QuietButton(stringResource(R.string.delete), onDelete, icon = Icons.Default.Delete, tone = Tone.ERROR)
         }
     }
 }
 
 @Composable
-private fun eventStatus(event: OneTimeEventSource): String {
-    val today = LocalDate.now()
-    val status = when {
-        !event.enabled -> EventStatus.DISABLED
-        event.date.isBefore(today) && (event.endDate == null || event.endDate?.isBefore(today) == true) -> EventStatus.FINISHED
-        !event.date.isAfter(today) && (event.endDate == null || !event.endDate!!.isBefore(today)) -> EventStatus.ACTIVE
-        else -> EventStatus.UPCOMING
-    }
-    return stringResource(
-        when (status) {
-            EventStatus.UPCOMING -> R.string.upcoming
-            EventStatus.ACTIVE -> R.string.active
-            EventStatus.FINISHED -> R.string.finished
-            EventStatus.DISABLED -> R.string.disabled
-        },
-    )
-}
-
-@Composable
-private fun DeleteEventDialog(name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun DeleteEventDialog(name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
         title = { Text(stringResource(R.string.delete)) },
         text = { Text(stringResource(R.string.delete_source_confirmation, name)) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.delete)) } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
@@ -435,7 +457,7 @@ private fun templateHint(id: EventTemplateId): String = stringResource(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SimpleEventDialog(
+internal fun SimpleEventDialog(
     onDismiss: () -> Unit,
     onSave: (OneTimeEventSource) -> Unit,
     initial: SimpleEventForm = SimpleEventForm(),
@@ -748,7 +770,7 @@ private fun categoryLabel(value: EventCategory): String = stringResource(
 )
 
 @Composable
-private fun recurrenceLabel(value: RecurrenceType): String = stringResource(
+internal fun recurrenceLabel(value: RecurrenceType): String = stringResource(
     when (value) {
         RecurrenceType.ONCE -> R.string.once
         RecurrenceType.DAILY -> R.string.daily

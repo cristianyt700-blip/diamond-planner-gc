@@ -35,3 +35,10 @@ fun formatNumber(value: Long): String =
 fun LocalDate.toEpochUtcMillis(): Long = atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
 
 fun Long.toLocalDate(): LocalDate = java.time.Instant.ofEpochMilli(this).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+
+/** Decimal values produced by the engine (average per day, percentages), with up to two decimals. */
+fun formatDecimal(value: java.math.BigDecimal): String =
+    java.text.NumberFormat.getNumberInstance(Locale.getDefault()).apply {
+        maximumFractionDigits = 2
+        minimumFractionDigits = 0
+    }.format(value)

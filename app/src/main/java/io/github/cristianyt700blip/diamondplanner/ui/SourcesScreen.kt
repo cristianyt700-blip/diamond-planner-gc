@@ -62,6 +62,33 @@ import io.github.cristianyt700blip.diamondplanner.domain.validateLoginCycle
 import io.github.cristianyt700blip.diamondplanner.domain.SpecialLoginSource
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyMissionSource
 import io.github.cristianyt700blip.diamondplanner.domain.WeeklyPvpSource
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import io.github.cristianyt700blip.diamondplanner.domain.groupedForDisplay
+import io.github.cristianyt700blip.diamondplanner.domain.icon
+import io.github.cristianyt700blip.diamondplanner.domain.isPreconfigured
+import io.github.cristianyt700blip.diamondplanner.ui.components.BrandCard
+import io.github.cristianyt700blip.diamondplanner.ui.components.EmptyState
+import io.github.cristianyt700blip.diamondplanner.ui.components.IconBadge
+import io.github.cristianyt700blip.diamondplanner.ui.components.PrimaryButton
+import io.github.cristianyt700blip.diamondplanner.ui.components.QuietButton
+import io.github.cristianyt700blip.diamondplanner.ui.components.SectionHeader
+import io.github.cristianyt700blip.diamondplanner.ui.components.StatusChip
+import io.github.cristianyt700blip.diamondplanner.ui.components.Tone
+import io.github.cristianyt700blip.diamondplanner.ui.components.vector
+import io.github.cristianyt700blip.diamondplanner.ui.theme.LocalBrandColors
+import io.github.cristianyt700blip.diamondplanner.ui.theme.Motion
+import io.github.cristianyt700blip.diamondplanner.ui.theme.Spacing
 import java.time.LocalDate
 import java.util.UUID
 
@@ -72,31 +99,59 @@ fun SourcesScreen(state: PlannerUiState, viewModel: PlannerViewModel) {
     var editing by remember { mutableStateOf<DiamondSource?>(null) }
     var deleting by remember { mutableStateOf<DiamondSource?>(null) }
     var showAdd by remember { mutableStateOf(false) }
+    // Every stored source, grouped by category. No source is filtered out, so the special login and
+    // the disabled presets stay visible and editable here.
+    val groups = state.sources.groupedForDisplay()
 
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.screen, vertical = Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        item {
-            Text(stringResource(R.string.sources), style = MaterialTheme.typography.headlineMedium)
-            Text(stringResource(R.string.sources_help))
+        item(key = "title") {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text(stringResource(R.string.sources), style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    stringResource(R.string.sources_screen_help),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        items(state.sources, key = { it.id }) { source ->
-            SourceCard(
-                source = source,
-                onToggle = { viewModel.setSourceEnabled(source, it) },
-                onEdit = { editing = source },
-                onDelete = { deleting = source },
+        item(key = "add") {
+            PrimaryButton(
+                text = stringResource(R.string.add_custom_source),
+                onClick = { showAdd = true },
+                icon = Icons.Default.Add,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
-        item {
-            Button(
-                onClick = { showAdd = true },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Default.Add, stringResource(R.string.add))
-                Text(stringResource(R.string.add_custom_source))
+        if (groups.isEmpty()) {
+            item(key = "empty") {
+                EmptyState(
+                    icon = Icons.Default.Tune,
+                    title = stringResource(R.string.sources_empty_title),
+                    message = stringResource(R.string.sources_empty_text),
+                )
+            }
+        }
+        groups.forEach { (group, sources) ->
+            item(key = "group_${group.name}") {
+                SectionHeader(
+                    title = groupLabel(group),
+                    subtitle = androidx.compose.ui.res.pluralStringResource(R.plurals.sources_count, sources.size, sources.size),
+                    icon = groupIcon(group),
+                    modifier = Modifier.padding(top = Spacing.sm),
+                )
+            }
+            items(sources, key = { it.id }) { source ->
+                SourceCard(
+                    source = source,
+                    onToggle = { viewModel.setSourceEnabled(source, it) },
+                    onEdit = { editing = source },
+                    onDelete = { deleting = source },
+                    modifier = Modifier.animateItem(),
+                )
             }
         }
     }
@@ -131,6 +186,7 @@ fun SourcesScreen(state: PlannerUiState, viewModel: PlannerViewModel) {
     deleting?.let { source ->
         AlertDialog(
             onDismissRequest = { deleting = null },
+            icon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
             title = { Text(stringResource(R.string.delete)) },
             text = { Text(stringResource(R.string.delete_source_confirmation, sourceLabel(source))) },
             confirmButton = {
@@ -140,40 +196,73 @@ fun SourcesScreen(state: PlannerUiState, viewModel: PlannerViewModel) {
                         viewModel.saveConfiguration()
                         deleting = null
                     },
-                ) { Text(stringResource(R.string.delete)) }
+                ) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
 
+/**
+ * One source: icon, name, amount description, frequency, origin (preset or custom), a switch whose
+ * state is also written as a chip, and discreet Edit / Delete actions with 48 dp touch targets.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SourceCard(
     source: DiamondSource,
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Card(Modifier.fillMaxWidth()) {
+    val name = sourceLabel(source)
+    val stateText = stringResource(if (source.enabled) R.string.enabled else R.string.disabled)
+    val contentAlpha by animateFloatAsState(if (source.enabled) 1f else 0.62f, tween(Motion.MEDIUM), label = "sourceAlpha")
+    BrandCard(modifier = modifier.animateContentSize(tween(Motion.MEDIUM))) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
+            IconBadge(source.icon().vector(), tone = if (source.enabled) Tone.ACCENT else Tone.MUTED, modifier = Modifier.alpha(contentAlpha))
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.weight(1f).alpha(contentAlpha),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
             ) {
-                Text(sourceLabel(source), style = MaterialTheme.typography.titleMedium)
-                Text(sourceDescription(source), style = MaterialTheme.typography.bodySmall)
+                Text(name, style = MaterialTheme.typography.titleMedium)
+                Text(sourceDescription(source), style = MaterialTheme.typography.bodyMedium, color = LocalBrandColors.current.gold)
+                Text(
+                    stringResource(R.string.flow_frequency_label, sourceFrequency(source)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Switch(checked = source.enabled, onCheckedChange = onToggle)
-            IconButton(onClick = onEdit) {
-                Icon(Icons.Default.Edit, stringResource(R.string.edit))
-            }
+            Switch(
+                checked = source.enabled,
+                onCheckedChange = onToggle,
+                modifier = Modifier.semantics {
+                    contentDescription = name
+                    stateDescription = stateText
+                },
+            )
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            StatusChip(stateText, tone = if (source.enabled) Tone.SUCCESS else Tone.MUTED, modifier = Modifier.align(Alignment.CenterVertically))
+            StatusChip(
+                stringResource(if (source.isPreconfigured()) R.string.source_preconfigured else R.string.source_custom),
+                tone = Tone.NEUTRAL,
+                icon = if (source.isPreconfigured()) Icons.Default.Shield else Icons.Default.Tune,
+                modifier = Modifier.align(Alignment.CenterVertically),
+            )
+            Spacer(Modifier.weight(1f))
+            QuietButton(stringResource(R.string.edit), onEdit, icon = Icons.Default.Edit)
             if (isDeletable(source)) {
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Default.Delete, stringResource(R.string.delete))
-                }
+                QuietButton(stringResource(R.string.delete), onDelete, icon = Icons.Default.Delete, tone = Tone.ERROR)
             }
         }
     }

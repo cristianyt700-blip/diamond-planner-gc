@@ -144,4 +144,72 @@
     <string name="cycle_amount_required">Enter the reward for that day.</string>
     <string name="cycle_amount_number">Enter a whole number.</string>
     <string name="cycle_amount_negative">The reward cannot be negative.</string>
+
+    <!-- Modernización visual -->
+    <string name="group_pvp">PvP</string>
+    <string name="group_missions">Missions</string>
+    <string name="group_login">Login rewards</string>
+    <string name="group_weekly">Weekly</string>
+    <string name="group_events_other">Events and other sources</string>
+    <string name="result_section_sources">Permanent sources</string>
+    <string name="result_section_events">Events</string>
+    <string name="result_section_login">Login rewards</string>
+    <string name="flow_step_1_explain">We will estimate how many diamonds you will have on the target date by adding your active sources and events to your current balance.</string>
+    <string name="flow_continue">Continue</string>
+    <string name="flow_edit_step">Edit</string>
+    <string name="flow_event_period">%1$s → %2$s</string>
+    <string name="result_section_empty">No contribution in this period.</string>
+    <string name="result_copy">Copy summary</string>
+    <string name="result_share">Share</string>
+    <string name="result_copied">Summary copied</string>
+    <string name="result_new_calculation">New calculation</string>
+    <string name="unofficial_badge">Unofficial app</string>
+    <!-- Pantallas modernizadas -->
+    <string name="state_expanded">Expanded</string>
+    <string name="state_collapsed">Collapsed</string>
+    <string name="source_amount_frequency">%1$s · %2$s</string>
+    <string name="source_preconfigured">Preset</string>
+    <string name="source_custom">Custom</string>
+    <string name="flow_more_options">Edit amount</string>
+    <string name="flow_less_options">Hide options</string>
+    <string name="flow_events_empty_title">No events yet</string>
+    <string name="flow_events_empty_text">Add an event or use a suggestion to include temporary rewards in the calculation.</string>
+    <string name="flow_suggested_title">Suggested events</string>
+    <string name="flow_review_login">Active login rewards</string>
+    <string name="result_new_calculation_note">“New calculation” goes back to step 1 and keeps your saved sources, events and amounts.</string>
+    <string name="result_warnings_title">Warnings and excluded sources</string>
+    <string name="result_no_rewards_line">“%1$s” is enabled but gives no diamonds in this period.</string>
+    <string name="result_disabled_line">“%1$s” is disabled and not included.</string>
+    <string name="result_actions_title">Share and edit</string>
+    <string name="result_modify">Edit data</string>
+    <string name="result_share_unavailable">No app available to share.</string>
+    <string name="result_projected_total">Projected total</string>
+    <string name="result_until_date">Estimate until %1$s</string>
+    <string name="result_percent">%1$s%%</string>
+    <string name="result_reached_chip">Goal reached</string>
+    <string name="result_missing_chip">%1$s diamonds to go</string>
+    <string name="result_days_included">Days included</string>
+    <string name="result_daily_average">Daily average</string>
+    <string name="result_surplus">Surplus</string>
+    <string name="result_remaining">Remaining difference</string>
+    <string name="result_summary_title">%1$s · Diamond summary</string>
+    <string name="result_summary_until">End date: %1$s</string>
+    <string name="result_summary_current">Current diamonds: %1$s</string>
+    <string name="result_summary_gains">To be earned: +%1$s</string>
+    <string name="result_summary_total">Projected total: %1$s</string>
+    <string name="result_summary_days">Days included: %1$s</string>
+    <string name="result_summary_average">Daily average: %1$s</string>
+    <string name="result_summary_goal">Goal: %1$s</string>
+    <string name="result_summary_section">%1$s: +%2$s</string>
+    <string name="result_summary_row">• %1$s: +%2$s</string>
+    <string name="result_summary_disclaimer">Estimate from an unofficial tool. Rewards may change.</string>
+    <string name="offline_badge">Offline and private</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="settings_data_help">Your data is stored only on this device. These actions ask for confirmation.</string>
+    <string name="sources_screen_help">Enable, edit or add the sources you want to include in the calculation.</string>
+    <string name="sources_empty_title">No sources</string>
+    <string name="sources_empty_text">Restore the preset sources from Settings or add a custom one.</string>
+    <string name="events_create_options">Other ways to create an event</string>
+    <plurals name="sources_count"><item quantity="one">%d source</item><item quantity="other">%d sources</item></plurals>
+    <plurals name="events_count"><item quantity="one">%d event</item><item quantity="other">%d events</item></plurals>
 </resources>
